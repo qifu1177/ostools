@@ -82,6 +82,8 @@ Repository, in dem der Ordner des linken Fensters liegt. Aufbau und Bedienung fo
 - Unter dem Verlauf Commit-Angaben, geänderte Dateien und Diff
 - Commit-Ansicht: Dateien vormerken und zurücknehmen (Doppelklick oder Enter), committen, amend, committen und pushen
   (Strg/Cmd+Enter committet)
+- Einzelne Zeilen: In der Commit-Ansicht geänderte Zeilen im Diff anklicken (Umschalt-Klick für einen Bereich) und
+  über den Knopf darüber vormerken oder zurücknehmen
 - Pull (nur vorspulen), Push, Fetch, Stash, Zweig anlegen und löschen über Knöpfe und Kontextmenüs
 - Merge und Rebase über das Kontextmenü eines Zweigs, Tags oder Commits, Cherry-Pick über das eines Commits (bei
   Merge-Commits gegenüber dem ersten Elternteil). Bleibt ein Vorgang offen, zeigt eine Leiste Fortsetzen, Auslassen und

@@ -1,6 +1,7 @@
 //! Git-Ansicht: ruft das installierte `git` auf und bereitet dessen Ausgabe auf.
-use crate::msg;
+use crate::{msg, patch};
 use serde::{Deserialize, Serialize};
+use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
@@ -101,6 +102,9 @@ pub enum ResetMode {
 pub enum Action {
     Stage { paths: Vec<String> },
     Unstage { paths: Vec<String> },
+    /// Einzelne Zeilen vormerken (`target` = Arbeitsverzeichnis) oder zurücknehmen (`target` = Index).
+    /// `lines` zählen im angezeigten Diff `shown`.
+    Lines { target: Target, lines: Vec<usize>, shown: String },
     Commit { message: String, amend: bool },
     Checkout { name: String },
     /// Zweig der Gegenstelle als lokalen Zweig auschecken
@@ -132,7 +136,7 @@ fn command(dir: &str) -> Command {
     let mut cmd = Command::new("git");
     cmd.current_dir(dir)
         // Das bloße Ansehen soll weder den Dateiwächter aus den Einstellungen des Repositorys noch gpg starten.
-        .args(["-c", "core.fsmonitor=false", "-c", "log.showSignature=false", "-c", "core.quotepath=false"])
+        .args(["-c", "core.fsmonitor=false", "-c", "log.showSignature=false", "-c", "core.quotepath=false", "-c", "diff.suppressBlankEmpty=false"])
         // Ohne Terminal darf git nicht auf eine Eingabe warten.
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")
@@ -336,8 +340,13 @@ pub fn details(root: &str, hash: &str) -> Result<Details, String> {
 }
 
 pub fn diff(root: &str, target: &Target) -> Result<String, String> {
+    Ok(cut(String::from_utf8_lossy(&diff_bytes(root, target)?).into_owned()))
+}
+
+/// Der Diff unverändert, damit sich daraus auch Patches für Dateien ohne UTF-8 bauen lassen.
+fn diff_bytes(root: &str, target: &Target) -> Result<Vec<u8>, String> {
     // Externe Diff-Programme und Filter aus den Einstellungen des Repositorys bleiben außen vor.
-    let mut args = vec!["diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M"];
+    let mut args = vec!["diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "-U3", "--src-prefix=a/", "--dst-prefix=b/"];
     let parent;
     let (path, from) = match target {
         Target::Commit { hash, path, from } => {
@@ -361,7 +370,7 @@ pub fn diff(root: &str, target: &Target) -> Result<String, String> {
                 // --no-index meldet Unterschiede mit dem Rückgabewert 1.
                 let out = output(root, &args)?;
                 return match out.status.code() {
-                    Some(0 | 1) => Ok(cut(String::from_utf8_lossy(&out.stdout).into_owned())),
+                    Some(0 | 1) => Ok(out.stdout),
                     _ => Err(failure(&out)),
                 };
             }
@@ -373,7 +382,38 @@ pub fn diff(root: &str, target: &Target) -> Result<String, String> {
     args.push(path);
     // Ein Dateiname wie „*.txt“ ist kein Muster.
     args.insert(0, "--literal-pathspecs");
-    Ok(cut(git(root, &args)?))
+    let out = output(root, &args)?;
+    if !out.status.success() {
+        return Err(failure(&out));
+    }
+    Ok(out.stdout)
+}
+
+fn apply_lines(root: &str, target: &Target, lines: &[usize], shown: &str) -> Result<(), String> {
+    let reverse = match target {
+        Target::Work { .. } => false,
+        Target::Index { .. } => true,
+        Target::Commit { .. } => return Err(msg("err.git_lines", &[])),
+    };
+    let raw = diff_bytes(root, target)?;
+    // Die Zeilennummern gelten nur für genau den Diff, den der Benutzer vor sich hat.
+    if cut(String::from_utf8_lossy(&raw).into_owned()) != shown {
+        return Err(msg("err.git_changed", &[]));
+    }
+    let patch = patch::select(&raw, &lines.iter().copied().collect(), reverse).ok_or_else(|| msg("err.git_lines", &[]))?;
+    let mut args = vec!["apply", "--cached", "--whitespace=nowarn"];
+    if reverse {
+        args.push("-R");
+    }
+    let failed = |e: std::io::Error| msg("err.git", &[&e.to_string()]);
+    let mut child = command(root).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(failed)?;
+    // Das Ende des Blocks schließt die Eingabe, sonst wartet git weiter.
+    let written = child.stdin.take().map(|mut input| input.write_all(&patch));
+    let out = child.wait_with_output().map_err(failed)?;
+    if !out.status.success() {
+        return Err(failure(&out));
+    }
+    written.unwrap_or(Ok(())).map_err(failed)
 }
 
 fn cut(mut text: String) -> String {
@@ -406,6 +446,7 @@ pub fn act(root: &str, action: &Action) -> Result<(), String> {
     match action {
         Action::Stage { paths } => with_paths(&["add", "-A"], paths),
         Action::Unstage { paths } => with_paths(&["reset", "-q"], paths),
+        Action::Lines { target, lines, shown } => apply_lines(root, target, lines, shown),
         Action::Commit { message, amend } => {
             let mut args = vec!["commit", "-m", message];
             if *amend {

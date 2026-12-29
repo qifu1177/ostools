@@ -290,6 +290,9 @@ dialog .buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap
 .git-diff .del { color: var(--del); background: var(--del-bg); }
 .git-diff .hunk { background: var(--shoal); }
 .git-diff .meta { color: var(--ink-2); }
+.git-diff.pickable .add, .git-diff.pickable .del { cursor: pointer; }
+.git-diff .picked { background: var(--select); box-shadow: inset 3px 0 var(--ink); }
+.git-lines[hidden] { display: none; }
 .git-commit { flex: 1; min-width: 0; min-height: 0; display: flex; }
 .git-changes { flex: 0 0 42%; min-width: 0; display: flex; flex-direction: column; border-right: 1px solid var(--coast); }
 .git-changes .git-files { flex: 1; min-height: 0; }

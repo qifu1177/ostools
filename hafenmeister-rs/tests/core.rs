@@ -694,3 +694,102 @@ fn git_reset_in_allen_arten() {
     }
 }
 
+
+/// Staging der Zeilen mit genau diesen Texten (samt Vorzeichen) aus dem Diff.
+fn lines(dir: &str, target: impl Fn() -> Target, wanted: &[&str]) {
+    let shown = git::diff(dir, &target()).unwrap();
+    let lines = shown.split('\n').enumerate().filter(|(_, l)| wanted.contains(l)).map(|(i, _)| i).collect();
+    git::act(dir, &Action::Lines { target: target(), lines, shown }).unwrap();
+}
+
+fn indexed(dir: &str, path: &str) -> String {
+    let out = Command::new("git").current_dir(dir).args(["show", &format!(":{path}")]).output().unwrap();
+    assert!(out.status.success(), "{path} fehlt im Index");
+    String::from_utf8(out.stdout).unwrap()
+}
+
+#[test]
+fn git_einzelne_zeilen_vormerken_und_zuruecknehmen() {
+    let tmp = Tmp::new();
+    let dir = repo(&tmp);
+    let base: String = (1..=20).map(|n| format!("{n}\n")).collect();
+    fs::write(tmp.p("a/f"), &base).unwrap();
+    stage(&dir, &["f"]);
+    commit(&dir, "eins");
+    // Zwei weit auseinanderliegende Stellen ergeben zwei Blöcke.
+    let new = base.replace("2\n3\n", "zwei\ndrei\n").replace("18\n", "18\nneu\n");
+    fs::write(tmp.p("a/f"), &new).unwrap();
+    let work = || Target::Work { path: "f".into(), untracked: false };
+    let index = || Target::Index { path: "f".into(), from: None };
+
+    lines(&dir, work, &["+neu"]);
+    assert_eq!(indexed(&dir, "f"), base.replace("18\n", "18\nneu\n"));
+    lines(&dir, work, &["-2", "+zwei"]);
+    assert_eq!(indexed(&dir, "f"), base.replace("2\n3\n", "3\nzwei\n").replace("18\n", "18\nneu\n"));
+    lines(&dir, index, &["+neu"]);
+    assert_eq!(indexed(&dir, "f"), base.replace("2\n3\n", "3\nzwei\n"));
+    lines(&dir, index, &["-2"]);
+    assert_eq!(indexed(&dir, "f"), base.replace("2\n3\n", "2\n3\nzwei\n"));
+    assert_eq!(tmp.read("a/f"), new);
+
+    let stale = Action::Lines { target: work(), lines: vec![0], shown: "alt".into() };
+    assert!(git::act(&dir, &stale).unwrap_err().starts_with("err.git_changed"));
+    let shown = git::diff(&dir, &work()).unwrap();
+    let none = Action::Lines { target: work(), lines: vec![0], shown };
+    assert!(git::act(&dir, &none).unwrap_err().starts_with("err.git_lines"));
+}
+
+#[test]
+fn git_zeilen_neuer_und_geloeschter_dateien() {
+    let tmp = Tmp::new();
+    let dir = repo(&tmp);
+    fs::write(tmp.p("a/mit leer"), "eins\r\nzwei\r\ndrei\r\n").unwrap();
+    let new = || Target::Work { path: "mit leer".into(), untracked: true };
+    let index = || Target::Index { path: "mit leer".into(), from: None };
+    lines(&dir, new, &["+eins\r", "+drei\r"]);
+    assert_eq!(indexed(&dir, "mit leer"), "eins\r\ndrei\r\n");
+    lines(&dir, index, &["+eins\r"]);
+    assert_eq!(indexed(&dir, "mit leer"), "drei\r\n");
+    // Die letzte Zeile nimmt die neue Datei ganz aus dem Index.
+    lines(&dir, index, &["+drei\r"]);
+    assert_eq!(codes(&dir), [("mit leer".to_string(), '?', '?')]);
+
+    stage(&dir, &["mit leer"]);
+    commit(&dir, "eins");
+    fs::remove_file(tmp.p("a/mit leer")).unwrap();
+    let gone = || Target::Work { path: "mit leer".into(), untracked: false };
+    lines(&dir, gone, &["-zwei\r"]);
+    assert_eq!(indexed(&dir, "mit leer"), "eins\r\ndrei\r\n");
+    lines(&dir, gone, &["-eins\r", "-drei\r"]);
+    assert_eq!(codes(&dir), [("mit leer".to_string(), 'D', ' ')]);
+    lines(&dir, index, &["-zwei\r"]);
+    assert_eq!(indexed(&dir, "mit leer"), "zwei\r\n");
+}
+
+#[test]
+fn git_zeilen_ohne_zeilenende_und_nach_umbenennung() {
+    let tmp = Tmp::new();
+    let dir = repo(&tmp);
+    fs::write(tmp.p("a/f"), "a\nb").unwrap();
+    stage(&dir, &["f"]);
+    commit(&dir, "eins");
+    fs::write(tmp.p("a/f"), "a\nb\nc\n").unwrap();
+    let work = || Target::Work { path: "f".into(), untracked: false };
+    let index = || Target::Index { path: "f".into(), from: None };
+    lines(&dir, work, &["+c"]);
+    assert_eq!(indexed(&dir, "f"), "a\nb\nc\n");
+    stage(&dir, &["f"]);
+    lines(&dir, index, &["-b"]);
+    assert_eq!(indexed(&dir, "f"), "a\nb\nb\nc\n");
+
+    let text: String = (1..=10).map(|n| format!("{n}\n")).collect();
+    fs::write(tmp.p("a/alt"), &text).unwrap();
+    stage(&dir, &["alt"]);
+    commit(&dir, "zwei");
+    fs::rename(tmp.p("a/alt"), tmp.p("a/neu")).unwrap();
+    fs::write(tmp.p("a/neu"), format!("{text}x\ny\n")).unwrap();
+    stage(&dir, &["alt", "neu"]);
+    lines(&dir, || Target::Index { path: "neu".into(), from: Some("alt".into()) }, &["+x"]);
+    // Die Umbenennung selbst bleibt vorgemerkt.
+    assert_eq!(indexed(&dir, "neu"), format!("{text}y\n"));
+}

@@ -147,12 +147,20 @@
       commitState();
     } });
     const commitDiff = h('div', { class: 'git-diff', tabindex: '0' });
+    // Auswahl einzelner Zeilen im Diff der Commit-Ansicht
+    let lineDiff = null; // { target, text, picked, last }
+    const lineBtn = h('button', { onclick: () => applyLines() });
+    const lineHint = h('span');
+    const lineBar = h('div', { class: 'git-head git-lines', hidden: '' }, lineBtn, lineHint);
+    // Sonst markiert Umschalt-Klick Text, statt Zeilen auszuwählen.
+    commitDiff.addEventListener('mousedown', (e) => { if (e.shiftKey) e.preventDefault(); });
+    commitDiff.addEventListener('click', (e) => pickLine(e));
     const unstagedHead = h('div', { class: 'git-head' }); const stagedHead = h('div', { class: 'git-head' });
     const amendLabel = h('span'); const commitBtn = h('button', { class: 'primary', onclick: () => commit(false) });
     const pushBtn = h('button', { onclick: () => commit(true) });
     const commitBox = h('div', { class: 'git-commit' },
       h('div', { class: 'git-changes' }, unstagedHead, unstaged.el, stagedHead, staged.el),
-      h('div', { class: 'git-compose' }, commitDiff, message,
+      h('div', { class: 'git-compose' }, lineBar, commitDiff, message,
         h('div', { class: 'git-commit-bar' }, h('label', { class: 'check' }, amend, amendLabel), pushBtn, commitBtn)));
 
     const body = h('div', { class: 'git-body' }, sideBox, history, commitBox, empty);
@@ -182,7 +190,7 @@
       let ok = true;
       try { await api.git.act(repo.root, action); } catch (e) { ok = false; showError(tr('git.failed'), e); }
       await reload();
-      busy = ''; drawToolbar(); drawOperation(); commitState();
+      busy = ''; drawToolbar(); drawOperation(); commitState(); drawLines();
       return ok;
     }
 
@@ -385,12 +393,46 @@
     // target beschreibt, welche Änderung gemeint ist (siehe git::Target).
     async function loadDiff(box, target) {
       const mine = ++diffToken;
+      if (box === commitDiff) { lineDiff = null; drawLines(); }
       if (!target) { box.replaceChildren(); return; }
       let text;
       try { text = await api.git.diff(repo.root, target); } catch (e) { text = tr(e.message); }
       if (mine !== diffToken) return;
+      // Nach dem Vormerken einzelner Zeilen soll derselbe Diff nicht nach oben springen.
+      const key = JSON.stringify(target); const top = box === commitDiff && box.dataset.key === key ? box.scrollTop : 0;
       box.replaceChildren(...(text ? diffView(text) : [h('div', { class: 'meta' }, tr('git.noDiff'))]));
-      box.scrollTop = 0;
+      box.dataset.key = key; box.scrollTop = top;
+      // Kombinierte Diffs bei Konflikten („@@@“) lassen sich nicht zeilenweise vormerken.
+      if (box === commitDiff && /^@@ /m.test(text)) { lineDiff = { target, text, picked: new Set(), last: null }; drawLines(); }
+    }
+
+    function drawLines() {
+      lineBar.hidden = !lineDiff;
+      commitDiff.classList.toggle('pickable', Boolean(lineDiff));
+      if (!lineDiff) return;
+      const { target, picked } = lineDiff;
+      [...commitDiff.children].forEach((row, i) => row.classList.toggle('picked', picked.has(i)));
+      lineBtn.textContent = tr(target.kind === 'work' ? 'git.stageLines' : 'git.unstageLines', picked.size);
+      lineBtn.disabled = Boolean(busy) || !picked.size;
+      lineHint.textContent = tr('git.linesHint');
+    }
+    // Klick wählt eine geänderte Zeile an oder ab, Umschalt-Klick den Bereich seit dem letzten Klick.
+    function pickLine(e) {
+      const row = e.target.closest('.add, .del');
+      if (!lineDiff || !row || !window.getSelection().isCollapsed) return;
+      const rows = [...commitDiff.children];
+      const i = rows.indexOf(row);
+      const { picked, last } = lineDiff;
+      const from = e.shiftKey && last !== null ? last : i;
+      const range = rows.map((r, n) => n).filter((n) => n >= Math.min(from, i) && n <= Math.max(from, i) && rows[n].matches('.add, .del'));
+      const off = !e.shiftKey && picked.has(i);
+      lineDiff = { ...lineDiff, last: i, picked: new Set(off ? [...picked].filter((n) => n !== i) : [...picked, ...range]) };
+      drawLines();
+    }
+    function applyLines() {
+      if (!lineDiff?.picked.size) return;
+      const { target, text, picked } = lineDiff;
+      act({ op: 'lines', target, lines: [...picked], shown: text });
     }
     const targetOf = (kind, f) => (kind === 'work' ? { kind, path: f.path, untracked: f.code === '?' } : { kind, path: f.path, from: f.from });
     function showDiff() {

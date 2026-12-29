@@ -331,6 +331,9 @@ const TEXTS = {
   'git.stageAll': ['Alle vormerken', 'Stage all', '全部暂存'],
   'git.unstage': ['Zurücknehmen', 'Unstage', '取消暂存'],
   'git.unstageAll': ['Alle zurücknehmen', 'Unstage all', '全部取消'],
+  'git.stageLines': ['Zeilen vormerken ({0})', 'Stage lines ({0})', '暂存所选行 ({0})'],
+  'git.unstageLines': ['Zeilen zurücknehmen ({0})', 'Unstage lines ({0})', '取消暂存所选行 ({0})'],
+  'git.linesHint': ['Zeilen anklicken, mit Umschalt einen Bereich.', 'Click lines, Shift-click for a range.', '点击选择行，按住 Shift 选择范围。'],
   'git.message': ['Commit-Nachricht', 'Commit message', '提交说明'],
   'git.amend': ['Letzten Commit ändern (amend)', 'Amend last commit', '修改上次提交'],
   'git.noDiff': ['Keine Textunterschiede.', 'No text differences.', '没有文本差异。'],
@@ -372,6 +375,8 @@ const TEXTS = {
   'err.git_missing': ['Git ist nicht installiert oder nicht im Suchpfad.', 'Git is not installed or not on the search path.', '未安装 Git，或不在搜索路径中。'],
   'err.git_norepo': ['„{0}“ liegt in keinem Git-Repository.', '“{0}” is not inside a Git repository.', '“{0}”不在任何 Git 仓库中。'],
   'err.git_name': ['Ungültiger Name: „{0}“', 'Invalid name: “{0}”', '无效的名称：“{0}”'],
+  'err.git_lines': ['Die ausgewählten Zeilen lassen sich nicht einzeln anwenden.', 'The selected lines cannot be applied on their own.', '无法单独应用所选的行。'],
+  'err.git_changed': ['Die Datei hat sich inzwischen geändert. Bitte die Zeilen neu auswählen.', 'The file has changed in the meantime. Please select the lines again.', '文件已发生变化，请重新选择行。'],
   'err.git_noop': ['Es ist kein Merge, Rebase, Cherry-Pick oder Revert offen.', 'No merge, rebase, cherry-pick or revert is in progress.', '没有进行中的合并、变基、拣选或还原。'],
   'err.git_noremote': ['Es ist keine Gegenstelle eingerichtet.', 'No remote is configured.', '未配置远程仓库。'],
 };
