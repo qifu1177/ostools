@@ -109,6 +109,10 @@ async fn files_mkdir(dir: String, name: String) -> Result<String, String> {
     blocking(move || files::mkdir(&dir, &name)).await
 }
 #[tauri::command]
+async fn files_mkfile(dir: String, name: String) -> Result<String, String> {
+    blocking(move || files::mkfile(&dir, &name)).await
+}
+#[tauri::command]
 async fn files_rename(src: String, name: String) -> Result<String, String> {
     blocking(move || files::rename(&src, &name)).await
 }
@@ -365,6 +369,7 @@ fn main() {
             files_search,
             files_places,
             files_mkdir,
+            files_mkfile,
             files_rename,
             files_conflicts,
             files_transfer,

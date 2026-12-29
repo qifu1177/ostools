@@ -79,7 +79,7 @@
     u.head = h('div', { class: 'cols' }, u.cols);
     p.el.replaceChildren(
       h('div', { class: 'tabs' }, u.tabs, u.add, ...(addShell ? [addShell] : []), u.mode), u.where,
-      h('div', { class: 'actions' }, h('button', { 'data-i18n': 'files.newFolder', onclick: () => doMkdir(p) }), u.rename, u.trash, u.filter, u.deep),
+      h('div', { class: 'actions' }, h('button', { 'data-i18n': 'files.newFolder', onclick: () => doMkdir(p) }), h('button', { 'data-i18n': 'files.newFile', 'data-i18n-title': 'files.newFileKey', onclick: () => doMkfile(p) }), u.rename, u.trash, h('div', { class: 'find' }, u.filter, u.deep)),
       u.head, u.list, u.foot, u.shell);
     translate(p.el);
 
@@ -515,6 +515,13 @@
     try { const name = await api.files.mkdir(dir, n); await refresh([name], dir); } catch (e) { showError(tr('files.mkdirFailed'), e); }
     p.ui.list.focus();
   }
+  async function doMkfile(p) {
+    const dir = tabOf(p).path;
+    const n = await ask({ title: tr('files.newFile'), input: `${tr('files.newFile')}.txt`, buttons: [{ label: tr('files.create'), value: 'ok', kind: 'primary' }] });
+    if (n === null) return;
+    try { const name = await api.files.mkfile(dir, n); await refresh([name], dir); } catch (e) { showError(tr('files.mkfileFailed'), e); }
+    p.ui.list.focus();
+  }
   async function doRename(p) {
     const [x] = selected(p); if (!x || selected(p).length !== 1) return; const dir = tabOf(p).path;
     const old = baseName(x);
@@ -552,7 +559,7 @@
       { label: tr('files.copyPath'), run: () => { api.copyText(s.map((y) => y.path).join('\n')); toast(tr('files.pathCopied')); } }, '-',
       { label: tr('files.rename'), key: 'F2', disabled: s.length !== 1, run: () => doRename(p) }, { label: tr('files.delete'), key: tr('key.del'), run: () => doTrash(p) },
     ] : [
-      { label: tr('files.newFolder'), key: 'F7', run: () => doMkdir(p) }, { label: tr('files.paste'), key: ctrl('V'), disabled: !clip, run: () => paste(p) }, '-',
+      { label: tr('files.newFolder'), key: 'F7', run: () => doMkdir(p) }, { label: tr('files.newFile'), key: `${tr('key.shift')}+F4`, run: () => doMkfile(p) }, { label: tr('files.paste'), key: ctrl('V'), disabled: !clip, run: () => paste(p) }, '-',
       { label: tr(showHidden ? 'files.hideDot' : 'files.showDot'), key: ctrl('H'), run: toggleHidden },
     ]);
   }
@@ -585,6 +592,7 @@
     if (k === 'F5') { done(); return send('copy'); }
     if (k === 'F6') { done(); return send('move'); }
     if (k === 'F7' && !t.term) { done(); return doMkdir(p); }
+    if (k === 'F4' && e.shiftKey && !t.term) { done(); return doMkfile(p); }
     if (m && k === 't') { done(); return addTab(p); }
     if (m && k === 'w') { done(); return closeTab(p, p.active); }
     if (e.ctrlKey && k === 'Tab') { done(); return cycle(); }

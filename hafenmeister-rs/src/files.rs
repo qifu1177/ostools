@@ -327,6 +327,13 @@ pub fn mkdir(dir: &str, name: &str) -> Result<String, String> {
     Ok(n.into())
 }
 
+/// Legt eine leere Datei an; Vorhandenes bleibt unangetastet.
+pub fn mkfile(dir: &str, name: &str) -> Result<String, String> {
+    let n = check_name(name)?;
+    fs::File::create_new(Path::new(dir).join(n)).map_err(|e| msg("err.mkfile", &[name, &explain(&e)]))?;
+    Ok(n.into())
+}
+
 pub fn rename(src: &str, name: &str) -> Result<String, String> {
     let n = check_name(name)?;
     let src = Path::new(src);

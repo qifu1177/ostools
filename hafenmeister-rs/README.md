@@ -43,6 +43,7 @@ nach einem Neustart erhalten. Im Raster bewegen die Pfeiltasten die Auswahl in a
 | F3 | Vorschau anstelle des rechten Fensters ein- oder ausblenden |
 | Strg+S | In der Vorschau speichern |
 | F7 / F2 / Entf | Neuer Ordner / Umbenennen / In den Papierkorb |
+| Umschalt+F4 | Neue leere Datei |
 | Strg+T / Strg+W / Strg+Tab | Tab öffnen / schließen / wechseln |
 | Tab | Anderes Fenster |
 | Strg+L / Strg+F | Pfad eingeben / filtern |

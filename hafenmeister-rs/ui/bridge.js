@@ -22,6 +22,7 @@
       search: (id, path, query, hidden) => call('files_search', { id, path, query, hidden }),
       places: () => call('files_places'),
       mkdir: (dir, name) => call('files_mkdir', { dir, name }),
+      mkfile: (dir, name) => call('files_mkfile', { dir, name }),
       rename: (src, name) => call('files_rename', { src, name }),
       conflicts: (sources, dest) => call('files_conflicts', { sources, dest }),
       transfer: (id, req) => call('files_transfer', { id, req }),

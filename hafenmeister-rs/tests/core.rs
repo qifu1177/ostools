@@ -408,3 +408,19 @@ fn suche_folgt_keinen_verknuepften_ordnern() {
     let r = files::search(&tmp.s("a"), "schleife", false, &AtomicBool::new(false)).unwrap();
     assert_eq!(r.entries.len(), 1);
 }
+
+#[test]
+fn neue_datei_ueberschreibt_nichts() {
+    let dir = std::env::temp_dir().join(format!("hafenmeister-mkfile-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir(&dir).unwrap();
+    let d = dir.to_string_lossy().into_owned();
+    assert_eq!(files::mkfile(&d, " notiz.txt ").unwrap(), "notiz.txt");
+    assert_eq!(fs::read(dir.join("notiz.txt")).unwrap(), b"");
+    fs::write(dir.join("notiz.txt"), "Inhalt").unwrap();
+    assert!(files::mkfile(&d, "notiz.txt").unwrap_err().contains("io.exists"));
+    assert_eq!(fs::read_to_string(dir.join("notiz.txt")).unwrap(), "Inhalt");
+    assert!(files::mkfile(&d, "a/b").is_err());
+    assert!(files::mkfile(&d, "  ").is_err());
+    fs::remove_dir_all(&dir).unwrap();
+}
