@@ -111,7 +111,7 @@ td.act button { height: 26px; color: var(--mark); }
 .where { flex: none; display: flex; align-items: center; gap: 4px; padding: 7px 8px; background: var(--shallow); }
 .pane.active .where { box-shadow: inset 0 3px var(--land); }
 .icon { width: 30px; padding: 0; display: grid; place-items: center; flex: none; background: none; border-color: transparent; }
-.icon svg, .transfer .arrow { fill: none; stroke: currentColor; stroke-width: 1.7; }
+.icon svg, .transfer .arrow, .transfer .glyph { fill: none; stroke: currentColor; stroke-width: 1.7; }
 .icon svg { width: 16px; height: 16px; }
 .crumbs { flex: 1; min-width: 0; height: 30px; display: flex; align-items: center; background: var(--deep); border: 1px solid var(--coast); border-radius: 3px; overflow: hidden; cursor: text; }
 .crumbs .trail { display: flex; min-width: 0; margin-right: auto; overflow: hidden; justify-content: flex-end; }
@@ -161,6 +161,7 @@ td.act button { height: 26px; color: var(--mark); }
 .transfer { background: var(--shoal); display: flex; flex-direction: column; justify-content: center; gap: 8px; padding: 0 4px; cursor: col-resize; touch-action: none; }
 .transfer button { cursor: default; }
 .transfer button { height: 52px; padding: 0; display: grid; justify-items: center; align-content: center; gap: 1px; font-size: 12.5px; line-height: 1.2; font-weight: 620; }
+.transfer .glyph { width: 24px; height: 14px; }
 .transfer .arrow { width: 26px; height: 14px; transition: transform .18s; }
 .transfer.left .arrow { transform: scaleX(-1); }
 kbd { font: inherit; font-weight: 400; font-size: 12px; color: var(--ink-2); }
@@ -184,6 +185,12 @@ dialog ul { margin: 0 0 12px; padding-left: 18px; max-height: 180px; overflow: a
 dialog input { width: 100%; margin-bottom: 4px; }
 dialog .buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* Terminal-Tab */
+.term-view { display: none; flex: 1; min-height: 0; padding: 6px 0 0 8px; }
+.pane.term > .term-view { display: flex; }
+.pane.term > :is(.where, .actions, .cols, .list, .foot), .pane.term .viewmode { display: none; }
+.term-host { flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 
 /* Vorschau anstelle des rechten Fensters */
 .transfer button[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: var(--deep); }

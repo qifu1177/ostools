@@ -32,6 +32,14 @@
       onChanged: on('changed'),
       pathOf: (path) => path, // dnd.js liefert für Dateien von außen schon Pfade
     },
+    term: {
+      open: (id, dir, cols, rows) => call('term_open', { id, dir, cols, rows }),
+      write: (id, data) => call('term_write', { id, data }),
+      resize: (id, cols, rows) => call('term_resize', { id, cols, rows }),
+      close: (id) => call('term_close', { id }),
+      onData: on('term'),
+      onExit: on('term-exit'),
+    },
     preview: {
       allow: (path) => call('preview_allow', { path }),
       url: (path) => window.__TAURI__.core.convertFileSrc(path),

@@ -1,6 +1,7 @@
 pub mod files;
 pub mod net;
 pub mod preview;
+pub mod term;
 
 /// Sprachneutrale Meldung: Schlüssel und Werte, durch U+001F getrennt. Übersetzt wird in ui/i18n.js.
 pub fn msg(code: &str, args: &[&str]) -> String {

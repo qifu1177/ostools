@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use hafenmeister::{files, net, preview};
+use hafenmeister::{files, net, preview, term};
 use notify::{RecursiveMode, Watcher};
 use serde::Serialize;
 use serde_json::Value;
@@ -18,6 +18,9 @@ struct Watchers(Mutex<HashMap<u8, notify::RecommendedWatcher>>);
 // Unter Linux verschwindet der Inhalt der Zwischenablage mit dem Objekt, deshalb bleibt es erhalten.
 #[derive(Default)]
 struct Clip(Mutex<Option<arboard::Clipboard>>);
+
+#[derive(Default)]
+struct Terminals(Mutex<HashMap<String, term::Session>>);
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -204,6 +207,39 @@ fn files_watch(app: AppHandle, watchers: State<'_, Watchers>, pane: u8, dir: Str
     });
 }
 
+#[derive(Clone, Serialize)]
+struct Output {
+    bytes: Vec<u8>,
+}
+#[tauri::command]
+fn term_open(app: AppHandle, terms: State<'_, Terminals>, id: String, dir: String, cols: u16, rows: u16) -> Result<(), String> {
+    let (out, event_id) = (app.clone(), id.clone());
+    let exit_id = id.clone();
+    let session = term::Session::open(
+        &dir,
+        cols,
+        rows,
+        move |b| drop(out.emit("term", WithId { id: event_id.clone(), data: Output { bytes: b.to_vec() } })),
+        move || drop(app.emit("term-exit", exit_id)),
+    )?;
+    lock(&terms.0).insert(id, session);
+    Ok(())
+}
+#[tauri::command]
+fn term_write(terms: State<'_, Terminals>, id: String, data: String) {
+    if let Some(s) = lock(&terms.0).get(&id) {
+        s.write(&data);
+    }
+}
+#[tauri::command]
+fn term_resize(terms: State<'_, Terminals>, id: String, cols: u16, rows: u16) -> Result<(), String> {
+    lock(&terms.0).get(&id).map_or(Ok(()), |s| s.resize(cols, rows))
+}
+#[tauri::command]
+fn term_close(terms: State<'_, Terminals>, id: String) {
+    lock(&terms.0).remove(&id);
+}
+
 #[tauri::command]
 fn clipboard_write(clip: State<'_, Clip>, text: String) -> Result<(), String> {
     let mut slot = lock(&clip.0);
@@ -303,7 +339,8 @@ fn main() {
         }))
         .manage(Jobs::default())
         .manage(Watchers::default())
-        .manage(Clip::default());
+        .manage(Clip::default())
+        .manage(Terminals::default());
     #[cfg(target_os = "macos")]
     let builder = builder.menu(|app| menu(app, "en")).on_menu_event(|app, event| {
         if event.id() == "quit" {
@@ -333,6 +370,10 @@ fn main() {
             preview_read,
             preview_write,
             preview_markdown,
+            term_open,
+            term_write,
+            term_resize,
+            term_close,
             clipboard_write,
             state_load,
             state_save,

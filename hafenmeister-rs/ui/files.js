@@ -37,9 +37,14 @@
   const tabOf = (p) => p.tabs[p.active];
   const other = (p) => panes[1 - p.i];
   const selected = (p) => { const t = tabOf(p); return p.view.filter((e) => t.sel.has(e.name)); };
+  const focusPane = (p) => { const t = tabOf(p); if (t.term) t.term.focus(); else p.ui.list.focus(); };
 
   function persist() {
-    saved.files = { focus, showHidden, split, panes: panes.map((p) => ({ active: p.active, sort: p.sort, grid: p.grid, tabs: p.tabs.map((t) => t.path) })) };
+    // Terminals werden nicht gespeichert: Ihre Shell endet mit der App.
+    saved.files = { focus, showHidden, split, panes: panes.map((p) => {
+      const folders = p.tabs.filter((t) => !t.term);
+      return { active: Math.max(0, folders.indexOf(tabOf(p))), sort: p.sort, grid: p.grid, tabs: (folders.length ? folders : p.tabs).map((t) => t.path) };
+    }) };
     save();
   }
 
@@ -50,6 +55,9 @@
     const u = p.ui;
     u.tabs = h('div', { class: 'tablist', role: 'tablist' });
     u.add = h('button', { class: 'add', 'data-i18n-title': 'files.newTabKey', 'data-i18n-aria': 'files.newTab', onclick: () => addTab(p) }, '+');
+    // Terminals gibt es nur im rechten Fenster.
+    const addShell = p.i === 1 ? h('button', { class: 'add', 'data-i18n-title': 'term.new', 'data-i18n-aria': 'term.new', onclick: () => addTerminal(p) }, '>_') : null;
+    u.shell = h('div', { class: 'term-view' });
     u.mode = iconBtn('grid', 'files.grid', () => toggleGrid(p));
     u.mode.classList.add('viewmode');
     u.back = iconBtn('back', 'files.back', () => history(p, 'back', 'fwd'));
@@ -68,9 +76,9 @@
     u.foot = h('div', { class: 'foot' }, h('span'), h('span'));
     u.head = h('div', { class: 'cols' }, u.cols);
     p.el.replaceChildren(
-      h('div', { class: 'tabs' }, u.tabs, u.add, u.mode), u.where,
+      h('div', { class: 'tabs' }, u.tabs, u.add, ...(addShell ? [addShell] : []), u.mode), u.where,
       h('div', { class: 'actions' }, h('button', { 'data-i18n': 'files.newFolder', onclick: () => doMkdir(p) }), u.rename, u.trash, u.filter),
-      u.head, u.list, u.foot);
+      u.head, u.list, u.foot, u.shell);
     translate(p.el);
 
     p.el.addEventListener('mousedown', () => setFocus(p.i), true);
@@ -99,7 +107,8 @@
   function buttons() {
     const p = panes[focus]; if (!tabOf(p)) return;
     const none = !selected(p).length;
-    $('#do-copy').disabled = none || preview.isOpen(); $('#do-move').disabled = none || preview.isOpen();
+    const blocked = preview.isOpen() || Boolean(tabOf(other(p))?.term);
+    $('#do-copy').disabled = none || blocked; $('#do-move').disabled = none || blocked;
     const to = tabOf(other(p))?.path;
     $('#do-copy').title = tr('files.copyTo', to); $('#do-move').title = tr('files.moveTo', to);
     for (const q of panes) { if (!tabOf(q)) continue; const n = selected(q).length; q.ui.rename.disabled = n !== 1; q.ui.trash.disabled = !n; }
@@ -147,40 +156,59 @@
 
   // ---------- Tabs ----------
   function addTab(p, path = tabOf(p).path) { p.tabs.splice(p.active + 1, 0, newTab(path)); switchTab(p, p.active + 1); }
-  function closeTab(p, i) {
-    if (p.tabs.length === 1) { toast(tr('files.lastTab')); return; }
-    const act = tabOf(p); p.tabs.splice(i, 1);
-    const k = p.tabs.indexOf(act);
-    switchTab(p, k >= 0 ? k : Math.min(i, p.tabs.length - 1));
+  function addTerminal(p) {
+    const t = newTab(tabOf(panes[0]).path); // Die Shell startet im Ordner des linken Fensters.
+    // Endet die Shell (exit), schließt sich ihr Tab, ohne den Fokus aus dem anderen Fenster zu holen.
+    t.term = terminals.create(t.path, () => { const i = p.tabs.indexOf(t); if (i >= 0) closeTab(p, i, focus === p.i); });
+    p.tabs.splice(p.active + 1, 0, t); switchTab(p, p.active + 1);
   }
-  function switchTab(p, i) { p.active = i; persist(); show(p); load(p); if (currentView === 'files') p.ui.list.focus(); }
+  // Der Knopf in der Mitte: Das Terminal liegt rechts, dafür muss die Vorschau weichen.
+  $('#do-term').onclick = async () => {
+    if (!started) return;
+    if (preview.isOpen()) await togglePreview();
+    if (!preview.isOpen()) addTerminal(panes[1]);
+  };
+  function closeTab(p, i, grab = true) {
+    const gone = p.tabs[i];
+    if (p.tabs.length === 1) {
+      if (!gone.term) { toast(tr('files.lastTab')); return; }
+      p.tabs.push(newTab(gone.path));
+    }
+    const act = tabOf(p); p.tabs.splice(i, 1); gone.term?.dispose();
+    const k = p.tabs.indexOf(act);
+    switchTab(p, k >= 0 ? k : Math.min(i, p.tabs.length - 1), grab);
+  }
+  function switchTab(p, i, grab = true) { p.active = i; persist(); show(p); load(p); if (grab && currentView === 'files') focusPane(p); }
   function moveTab(from, index, to, at) {
     if (from === to) {
       const act = tabOf(from); const [t] = from.tabs.splice(index, 1);
       from.tabs.splice(at > index ? at - 1 : at, 0, t); from.active = from.tabs.indexOf(act); persist(); drawTabs(from); return;
     }
     if (from.tabs.length === 1) { toast(tr('files.lastTabPane')); return; }
+    if (from.tabs[index].term && to.i !== 1) { toast(tr('term.rightOnly')); return; }
     const act = tabOf(from); const [t] = from.tabs.splice(index, 1);
     const k = from.tabs.indexOf(act);
     from.active = k >= 0 ? k : Math.min(index, from.tabs.length - 1);
     to.tabs.splice(at, 0, t); to.active = at;
     persist(); show(from); load(from); show(to); load(to); setFocus(to.i);
   }
-  const tabName = (t) => t.data?.name || t.path.split(/[\\/]/).filter(Boolean).pop() || t.path;
+  const folderName = (t) => t.data?.name || t.path.split(/[\\/]/).filter(Boolean).pop() || t.path;
+  const tabName = (t) => (t.term ? `${tr('term.title')}: ${folderName(t)}` : folderName(t));
   function drawTabs(p) {
     p.ui.tabs.replaceChildren(...p.tabs.map((t, i) => {
       const el = h('div', { class: 'tab', role: 'tab', 'aria-selected': String(i === p.active), draggable: 'true', title: t.path, onauxclick: (e) => { if (e.button === 1) closeTab(p, i); } },
         h('button', { class: 'label', onclick: () => { if (i !== p.active) switchTab(p, i); } }, tabName(t)),
-        p.tabs.length > 1 ? h('button', { class: 'close', 'aria-label': tr('files.closeTab', tabName(t)), title: tr('files.closeTabKey'), onclick: () => closeTab(p, i) }, '×') : null);
+        p.tabs.length > 1 || t.term ? h('button', { class: 'close', 'aria-label': tr('files.closeTab', tabName(t)), title: tr('files.closeTabKey'), onclick: () => closeTab(p, i) }, '×') : null);
       el.addEventListener('dragstart', (e) => { drag = { kind: 'tab', pane: p, index: i }; e.dataTransfer.setData('text/plain', t.path); e.dataTransfer.effectAllowed = 'move'; e.stopPropagation(); });
-      dropZone(el, () => t.path, (d) => { const r = el.getBoundingClientRect(); moveTab(d.pane, d.index, p, d.x > r.left + r.width / 2 ? i + 1 : i); });
+      dropZone(el, () => (t.term ? null : t.path), (d) => { const r = el.getBoundingClientRect(); moveTab(d.pane, d.index, p, d.x > r.left + r.width / 2 ? i + 1 : i); });
       return el;
     }));
   }
 
   // ---------- Laden und Navigieren ----------
   async function load(p, { select } = {}) {
-    const t = tabOf(p); const token = ++t.token; const asked = t.path;
+    const t = tabOf(p); if (t.term) return;
+    const token = ++t.token; const asked = t.path;
     try {
       const data = await api.files.list(asked);
       if (token !== t.token || t.path !== asked) return;
@@ -223,6 +251,9 @@
   function show(p) {
     const t = tabOf(p); const u = p.ui; const d = t.data;
     drawTabs(p);
+    p.el.classList.toggle('term', Boolean(t.term));
+    if (t.term) { p.view = []; t.term.attach(u.shell); buttons(); return; }
+    u.shell.replaceChildren();
     u.back.disabled = !t.back.length; u.fwd.disabled = !t.fwd.length; u.up.disabled = !(d?.parent || t.error);
     u.crumbs.replaceChildren(h('div', { class: 'trail' }, (d?.crumbs || [{ name: t.path, path: t.path }]).map((c) => {
       const b = h('button', { class: c.name === '/' ? 'root' : '', onclick: () => go(p, c.path) }, c.name); dropZone(b, () => c.path); return b;
@@ -234,7 +265,8 @@
     u.list.scrollTop = t.scroll; rows(p);
   }
   function arrange(p) {
-    const t = tabOf(p); const { key, dir } = p.sort; const q = t.filter.trim().toLowerCase();
+    const t = tabOf(p); if (t.term) return;
+    const { key, dir } = p.sort; const q = t.filter.trim().toLowerCase();
     p.view = (t.data?.entries || []).filter((x) => (showHidden || !x.hidden) && (!q || x.name.toLowerCase().includes(q)))
       .sort((a, b) => (b.dir - a.dir) || (key === 'name' ? 0 : a[key] - b[key]) * dir || collator.compare(a.name, b.name) * (key === 'name' ? dir : 1));
     const names = new Set(p.view.map((x) => x.name));
@@ -252,7 +284,7 @@
   const layout = (p) => (p.grid ? { per: Math.max(1, Math.floor(p.ui.list.clientWidth / CELL.w)), high: CELL.h } : { per: 1, high: ROW });
   // Nur sichtbare Zeilen zeichnen, damit auch Ordner mit vielen tausend Dateien flüssig bleiben
   function rows(p) {
-    const t = tabOf(p); if (!t) return;
+    const t = tabOf(p); if (!t || t.term) return;
     const { per, high } = layout(p);
     p.ui.space.style.height = `${Math.ceil(p.view.length / per) * high}px`;
     const from = Math.max(0, Math.floor(p.ui.list.scrollTop / high) - 6) * per;
@@ -334,6 +366,7 @@
   function dropZone(el, target, onTab) {
     el.addEventListener('dragover', (e) => {
       if (drag?.kind === 'tab' && !onTab) return;
+      if (drag?.kind !== 'tab' && target() === null) return;
       const outside = !drag && e.dataTransfer.types.includes('Files');
       if (!drag && !outside) return;
       if (drag?.kind === 'items' && drag.paths.includes(target())) return;
@@ -343,7 +376,7 @@
     el.addEventListener('drop', (e) => {
       const d = drag; const dest = target();
       if (d?.kind === 'tab') { if (!onTab) return; e.preventDefault(); e.stopPropagation(); heat(null); drag = null; onTab({ ...d, x: e.clientX }); return; }
-      if (d && d.paths.includes(dest)) return;
+      if (dest === null || (d && d.paths.includes(dest))) return;
       e.preventDefault(); e.stopPropagation(); heat(null); drag = null;
       const paths = d ? d.paths : [...e.dataTransfer.files].map((f) => api.files.pathOf(f)).filter(Boolean);
       if (!paths.length || (d && dest === d.dir)) return;
@@ -363,7 +396,7 @@
       document.body.append(ghost); e.dataTransfer.setDragImage(ghost, -10, 10); setTimeout(() => ghost.remove());
     });
     dropZone(p.ui.list, () => tabOf(p).path);
-    dropZone(p.ui.tabs.parentElement, () => tabOf(p).path, (d) => moveTab(d.pane, d.index, p, p.tabs.length));
+    dropZone(p.ui.tabs.parentElement, () => (tabOf(p).term ? null : tabOf(p).path), (d) => moveTab(d.pane, d.index, p, p.tabs.length));
   }
 
   // ---------- Aktionen ----------
@@ -405,6 +438,7 @@
     const p = panes[focus]; const s = selected(p); if (!s.length) return;
     if (preview.isOpen()) { toast(tr('preview.blocked')); return; }
     const dest = tabOf(other(p));
+    if (dest.term) { toast(tr('term.blocked')); return; }
     if (dest.error) { showError(tr('files.noTarget'), new Error(dest.error)); return; }
     if (dest.path === tabOf(p).path) { toast(tr('files.sameFolder')); return; }
     transfer(s.map((x) => x.path), dest.path, mode);
@@ -443,12 +477,13 @@
   function onContext(p, e) {
     e.preventDefault(); const x = entryAt(p, e); const s = selected(p); const there = other(p);
     const side = there.i ? 'Right' : 'Left';
+    const blocked = preview.isOpen() || Boolean(tabOf(there).term);
     const ctrl = (key) => `${tr('key.ctrl')}+${key}`;
     openMenu(e.clientX, e.clientY, x ? [
       { label: tr('files.open'), key: 'Enter', run: () => open(p, x) },
       ...(x.dir ? [{ label: tr('files.openNewTab'), run: () => addTab(p, x.path) }, { label: tr(`files.open${side}`), disabled: preview.isOpen(), run: () => addTab(there, x.path) }] : []),
       { label: tr('files.reveal'), run: () => api.files.reveal(x.path) }, '-',
-      { label: tr(`files.copy${side}`), key: 'F5', disabled: preview.isOpen(), run: () => send('copy') }, { label: tr(`files.move${side}`), key: 'F6', disabled: preview.isOpen(), run: () => send('move') }, '-',
+      { label: tr(`files.copy${side}`), key: 'F5', disabled: blocked, run: () => send('copy') }, { label: tr(`files.move${side}`), key: 'F6', disabled: blocked, run: () => send('move') }, '-',
       { label: tr('files.copy'), key: ctrl('C'), run: () => setClip(p, 'copy') }, { label: tr('files.cut'), key: ctrl('X'), run: () => setClip(p, 'move') },
       { label: tr('files.copyPath'), run: () => { api.copyText(s.map((y) => y.path).join('\n')); toast(tr('files.pathCopied')); } }, '-',
       { label: tr('files.rename'), key: 'F2', disabled: s.length !== 1, run: () => doRename(p) }, { label: tr('files.delete'), key: tr('key.del'), run: () => doTrash(p) },
@@ -465,15 +500,25 @@
     if (currentView !== 'files' || $('#dialog').open || !started) return;
     const p = panes[focus]; const t = tabOf(p); const k = e.key; const m = mod(e);
     const done = () => e.preventDefault();
+    const cycle = () => switchTab(p, (p.active + (e.shiftKey ? -1 : 1) + p.tabs.length) % p.tabs.length);
+    // Im Terminal gehören die Tasten der Shell; nur die Tab-Tasten kommen hier an (terminal.js).
+    if (e.target.closest?.('.term-host')) {
+      const app = api.platform === 'darwin' ? e.metaKey : e.ctrlKey && e.shiftKey;
+      if (app && k.toLowerCase() === 't') { done(); addTab(p); }
+      if (app && k.toLowerCase() === 'w') { done(); closeTab(p, p.active); }
+      if (e.ctrlKey && k === 'Tab') { done(); cycle(); }
+      return;
+    }
     if (k === 'F3') { done(); return togglePreview(); }
     // Im Editor gelten die gewohnten Tasten des Textfelds.
     if (preview.contains(e.target)) { if (k === 'Escape') panes[0].ui.list.focus(); return; }
     if (k === 'F5') { done(); return send('copy'); }
     if (k === 'F6') { done(); return send('move'); }
-    if (k === 'F7') { done(); return doMkdir(p); }
+    if (k === 'F7' && !t.term) { done(); return doMkdir(p); }
     if (m && k === 't') { done(); return addTab(p); }
     if (m && k === 'w') { done(); return closeTab(p, p.active); }
-    if (e.ctrlKey && k === 'Tab') { done(); return switchTab(p, (p.active + (e.shiftKey ? -1 : 1) + p.tabs.length) % p.tabs.length); }
+    if (e.ctrlKey && k === 'Tab') { done(); return cycle(); }
+    if (t.term) return;
     if (m && k === 'l') { done(); return editPath(p); }
     if (m && k === 'f') { done(); return p.ui.filter.focus(); }
     if (m && k === 'h') { done(); return toggleHidden(); }
@@ -481,7 +526,7 @@
     if (e.altKey && k === 'ArrowLeft') { done(); return history(p, 'back', 'fwd'); }
     if (e.altKey && k === 'ArrowRight') { done(); return history(p, 'fwd', 'back'); }
     if (document.activeElement !== p.ui.list) return;
-    if (k === 'Tab' && !e.shiftKey) { done(); return preview.isOpen() ? preview.focus() : other(p).ui.list.focus(); }
+    if (k === 'Tab' && !e.shiftKey) { done(); return preview.isOpen() ? preview.focus() : focusPane(other(p)); }
     if (k === 'F2') { done(); return doRename(p); }
     if (k === 'Delete') { done(); return doTrash(p); }
     if (k === 'Backspace') { done(); return goUp(p); }
@@ -531,7 +576,7 @@
     setFocus(s?.focus === 1 ? 1 : 0);
     showView(['files', 'settings'].includes(state?.view) ? state.view : 'ports');
   }
-  document.addEventListener('view', (e) => { if (e.detail === 'files' && started) { panes.forEach(rows); panes[focus].ui.list.focus(); } });
+  document.addEventListener('view', (e) => { if (e.detail === 'files' && started) { panes.forEach(rows); focusPane(panes[focus]); } });
   document.addEventListener('lang', () => {
     if (!started) return;
     formats();

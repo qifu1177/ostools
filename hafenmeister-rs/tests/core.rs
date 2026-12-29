@@ -1,6 +1,7 @@
 use hafenmeister::files::{self, Clash, Conflict, Mode, TransferRequest, TransferResult};
 use hafenmeister::net::{self, EndRequest, ScanRequest};
 use hafenmeister::preview;
+use hafenmeister::term;
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
@@ -307,4 +308,42 @@ fn markdown_schleust_kein_html_ein() {
     assert!(html.contains("<h1>Titel</h1>"));
     assert!(!html.contains("<script") && !html.contains("<img") && !html.contains("javascript:"));
     assert!(html.contains("https://example.org"));
+}
+
+#[cfg(unix)]
+#[test]
+fn terminal_startet_im_ordner_und_endet() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+    let tmp = Tmp::new();
+    let (tx, rx) = mpsc::channel::<Option<Vec<u8>>>();
+    let done = tx.clone();
+    let s = term::Session::open(&tmp.s("a"), 200, 24, move |b| drop(tx.send(Some(b.to_vec()))), move || drop(done.send(None))).unwrap();
+    s.resize(100, 30).unwrap();
+    s.write("echo hm-$((6*7)); pwd; exit\n");
+    let mut out = Vec::new();
+    while let Some(b) = rx.recv_timeout(Duration::from_secs(20)).expect("Shell endet nicht") {
+        out.extend(b);
+    }
+    let out = String::from_utf8_lossy(&out);
+    assert!(out.contains("hm-42"), "{out}");
+    assert!(out.contains(tmp.0.file_name().unwrap().to_str().unwrap()), "{out}");
+}
+
+#[cfg(unix)]
+#[test]
+fn terminal_verwerfen_beendet_die_shell() {
+    use std::sync::mpsc;
+    let tmp = Tmp::new();
+    let (tx, rx) = mpsc::channel();
+    let s = term::Session::open(&tmp.s("a"), 80, 24, |_| {}, move || { let _ = tx.send(()); }).unwrap();
+    drop(s);
+    rx.recv_timeout(std::time::Duration::from_secs(20)).expect("Shell läuft weiter");
+}
+
+#[test]
+fn terminal_lehnt_fehlenden_ordner_ab() {
+    let tmp = Tmp::new();
+    assert!(term::Session::open(&tmp.s("fehlt"), 80, 24, |_| {}, || {}).is_err());
+    assert!(term::Session::open(".", 80, 24, |_| {}, || {}).is_err());
 }

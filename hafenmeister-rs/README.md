@@ -50,6 +50,15 @@ nach einem Neustart erhalten. Im Raster bewegen die Pfeiltasten die Auswahl in a
 | Strg+H | Punktdateien zeigen oder ausblenden |
 | Beim Ablegen Strg / Umschalt | Direkt kopieren / verschieben, ohne Rückfrage |
 
+## Terminal
+
+Der Knopf „Terminal“ in der mittleren Spalte oder `>_` in der Tab-Leiste des rechten Fensters öffnet rechts einen
+Terminal-Tab mit der Shell des Benutzers im Ordner des linken Fensters. Eine offene Vorschau wird dabei geschlossen. Im Terminal gehören die Tasten der Shell. Für Tabs gelten unter macOS Cmd+T und Cmd+W, unter Windows
+und Linux Strg+Umschalt+T und Strg+Umschalt+W (dort auch Strg+Umschalt+C und V zum Kopieren und Einfügen);
+Strg+Tab wechselt den Tab. `exit` schließt den Tab. Ein Terminal-Tab wird nicht gespeichert, und solange er rechts
+vorn liegt, ist das Übertragen ins rechte Fenster gesperrt. Die Oberfläche nutzt [xterm.js](https://xtermjs.org/)
+(MIT, `ui/xterm-LICENSE.txt`), die Shell läuft über `portable-pty`.
+
 ## Vorschau
 
 F3 oder der Knopf „Vorschau“ zeigt rechts die links ausgewählte Datei: Bild, Video, PDF, Markdown oder Text.
@@ -63,7 +72,8 @@ Systems ab; unter Linux zeigt WebKitGTK keine PDFs an.
 - `src/net.rs`: Ports lesen (netstat/lsof), scannen, Prozesse beenden
 - `src/files.rs`: Ordner lesen, kopieren, verschieben
 - `src/preview.rs`: Text lesen und speichern, Markdown in HTML wandeln
-- `tests/core.rs`: Tests für `net`, `files` und `preview`
+- `src/term.rs`: Shell im Pseudoterminal (Oberfläche: `ui/terminal.js`)
+- `tests/core.rs`: Tests für `net`, `files`, `preview` und `term`
 - `ui/i18n.js`: alle Texte in drei Sprachen. Das Backend schickt nur Schlüssel (`msg()` in `src/lib.rs`).
 - `ui/`: Oberfläche. `bridge.js` stellt `window.api` bereit, `dnd.js` übernimmt Ziehen und Ablegen.
   Schrift: Archivo (SIL Open Font License)
