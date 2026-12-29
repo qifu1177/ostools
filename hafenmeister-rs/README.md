@@ -83,10 +83,16 @@ Repository, in dem der Ordner des linken Fensters liegt. Aufbau und Bedienung fo
 - Commit-Ansicht: Dateien vormerken und zurücknehmen (Doppelklick oder Enter), committen, amend, committen und pushen
   (Strg/Cmd+Enter committet)
 - Pull (nur vorspulen), Push, Fetch, Stash, Zweig anlegen und löschen über Knöpfe und Kontextmenüs
+- Merge und Rebase über das Kontextmenü eines Zweigs, Tags oder Commits, Cherry-Pick über das eines Commits (bei
+  Merge-Commits gegenüber dem ersten Elternteil). Bleibt ein Vorgang offen, zeigt eine Leiste Fortsetzen, Auslassen und
+  Abbrechen. Konflikte werden in einem Editor bereinigt und dann in der Commit-Ansicht vorgemerkt.
+- Revert und Reset (Soft, Mixed, Hard) über das Kontextmenü eines Commits. Revert legt einen neuen Commit an (bei
+  Merge-Commits gegenüber dem ersten Elternteil) und lässt sich bei Konflikten wie oben fortsetzen. Reset Hard
+  verwirft nicht committete Änderungen unwiderruflich.
 
 F5 liest neu; das geschieht auch beim Zurückwechseln zum Tab oder zur App. Git fragt nicht nach Passwörtern:
-Für Gegenstellen braucht es einen SSH-Schlüssel oder einen Credential Helper. Merge, Rebase und Konflikte bleiben
-dem Terminal überlassen. Ein Git-Tab wird nicht gespeichert, und solange er rechts vorn liegt, ist das Übertragen
+Für Gegenstellen braucht es einen SSH-Schlüssel oder einen Credential Helper. Interaktives Rebase bleibt dem
+Terminal überlassen. Ein Git-Tab wird nicht gespeichert, und solange er rechts vorn liegt, ist das Übertragen
 ins rechte Fenster gesperrt.
 
 ## Vorschau

@@ -230,6 +230,9 @@ dialog .buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap
 .git-btn span:empty { display: none; }
 .git-btn > svg { margin: 0; }
 .git-branch { flex: 1 1 60px; min-width: 0; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.git-op { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 5px 10px; color: var(--del); background: var(--del-bg); }
+.git-op[hidden] { display: none; }
+.git-op span { flex: 1 1 200px; }
 .git-note { flex: none; margin: 0; padding: 4px 10px; background: var(--land); }
 .git-body { flex: 1; min-height: 0; display: flex; border-top: 1px solid var(--coast); }
 .git-body > .empty { flex: 1; overflow-wrap: anywhere; white-space: pre-wrap; }

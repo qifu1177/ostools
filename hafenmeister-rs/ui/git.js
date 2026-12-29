@@ -116,6 +116,7 @@
     const branchName = h('strong', { class: 'git-branch' });
     const toolbar = h('div', { class: 'git-toolbar' });
     const note = h('p', { class: 'git-note', role: 'status' });
+    const opBar = h('div', { class: 'git-op', role: 'status' });
     const sideBox = h('div', { class: 'git-side' });
     const empty = h('div', { class: 'empty' });
 
@@ -155,7 +156,7 @@
         h('div', { class: 'git-commit-bar' }, h('label', { class: 'check' }, amend, amendLabel), pushBtn, commitBtn)));
 
     const body = h('div', { class: 'git-body' }, sideBox, history, commitBox, empty);
-    const el = h('div', { class: 'git' }, toolbar, note, body);
+    const el = h('div', { class: 'git' }, toolbar, opBar, note, body);
     el.addEventListener('keydown', (e) => {
       if (e.key === 'F5') { e.preventDefault(); e.stopPropagation(); reload(); }
       else if (committing && mod(e) && e.key === 'Enter') { e.preventDefault(); if (!commitBtn.disabled) commit(false); }
@@ -177,11 +178,11 @@
 
     async function act(action, doing) {
       if (busy || !repo) return false;
-      busy = doing || tr('git.running'); drawToolbar(); commitState();
+      busy = doing || tr('git.running'); drawToolbar(); drawOperation(); commitState();
       let ok = true;
       try { await api.git.act(repo.root, action); } catch (e) { ok = false; showError(tr('git.failed'), e); }
       await reload();
-      busy = ''; drawToolbar(); commitState();
+      busy = ''; drawToolbar(); drawOperation(); commitState();
       return ok;
     }
 
@@ -204,21 +205,39 @@
       const name = await ask({ title: tr('git.newBranchAt', label), input: '', buttons: [{ label: tr('files.create'), value: 'ok', kind: 'primary' }] });
       if (name?.trim()) act({ op: 'branch', name: name.trim(), at });
     }
-    async function confirmed(title, label, action) {
-      if (await ask({ title, buttons: [{ label, value: 'ok', kind: 'danger' }] }) === 'ok') act(action);
+    async function confirmed(title, label, action, kind = 'danger') {
+      if (await ask({ title, buttons: [{ label, value: 'ok', kind }] }) === 'ok') act(action);
     }
+    // Merge und Rebase des aktuellen Zweigs mit `name`, das auf den Commit `hash` zeigt.
+    function integrateItems(name, label, hash) {
+      const current = repo.branch || 'HEAD';
+      const disabled = Boolean(repo.operation) || !repo.head || hash === repo.head;
+      return [
+        { label: tr('git.merge', label, current), disabled, run: () => confirmed(tr('git.mergeAsk', label, current), 'Merge', { op: 'merge', name }, 'primary') },
+        { label: tr('git.rebase', current, label), disabled, run: () => confirmed(tr('git.rebaseAsk', current, label), 'Rebase', { op: 'rebase', onto: name }, 'primary') },
+      ];
+    }
+    async function reset(hash, label) {
+      const current = repo.branch || 'HEAD';
+      // Der Dialog fokussiert den letzten Knopf: Enter darf nicht „Hard“ auslösen.
+      const mode = await ask({ title: tr('git.resetAsk', current, label), body: ['git.resetSoft', 'git.resetMixed', 'git.resetHard'].map((key) => tr(key)),
+        buttons: [{ label: 'Hard', value: 'hard', kind: 'danger' }, { label: 'Soft', value: 'soft' }, { label: 'Mixed', value: 'mixed', kind: 'primary' }] });
+      if (mode) act({ op: 'reset', hash, mode });
+    }
+    const refName = (ref) => (ref.kind === 'tag' ? `refs/tags/${ref.name}` : ref.name);
     // Zum Zweig einer Gegenstelle gehört ein lokaler gleichen Namens; fehlt er, wird er angelegt.
     function checkoutRemote(name) {
       const remote = repo.remotes.find((r) => name.startsWith(`${r}/`));
       const local = remote ? name.slice(remote.length + 1) : name;
       act(repo.refs.some((r) => r.kind === 'head' && r.name === local) ? { op: 'checkout', name: local } : { op: 'track', name });
     }
-    const checkoutRef = (ref) => (ref.kind === 'remote' ? checkoutRemote(ref.name) : act({ op: 'checkout', name: ref.kind === 'tag' ? `refs/tags/${ref.name}` : ref.name }));
+    const checkoutRef = (ref) => (ref.kind === 'remote' ? checkoutRemote(ref.name) : act({ op: 'checkout', name: refName(ref) }));
 
     function refItems(ref) {
       return [
         { label: tr('git.checkout', ref.name), disabled: ref.kind === 'head' && ref.name === repo.branch, run: () => checkoutRef(ref) },
         { label: tr('git.newBranch'), run: () => newBranch(ref.hash, ref.name) },
+        ...integrateItems(refName(ref), ref.name, ref.hash),
         ...(ref.kind === 'head' ? [{ label: tr('git.deleteBranch'), disabled: ref.name === repo.branch, run: () => confirmed(tr('git.deleteAsk', ref.name), tr('files.delete'), { op: 'delete_branch', name: ref.name }) }] : []),
         { label: tr('git.copyName'), run: () => api.copyText(ref.name) },
       ];
@@ -229,10 +248,16 @@
       if (!key || key === 'work' || key === 'index') return;
       revs.select(key);
       const short = key.slice(0, 8);
+      // Mit Zweignamen statt Commit-ID bekommt der Merge die gewohnte Nachricht.
+      const ref = repo.refs.find((r) => r.hash === key && !(r.kind === 'head' && r.name === repo.branch));
       openMenu(e.clientX, e.clientY, [
         ...repo.refs.filter((r) => r.hash === key).map((r) => ({ label: tr('git.checkout', r.name), disabled: r.kind === 'head' && r.name === repo.branch, run: () => checkoutRef(r) })),
         { label: tr('git.checkout', short), run: () => act({ op: 'checkout', name: key }) },
         { label: tr('git.newBranch'), run: () => newBranch(key, short) }, '-',
+        ...integrateItems(ref ? refName(ref) : key, ref ? ref.name : short, key),
+        { label: tr('git.cherryPick', short), disabled: Boolean(repo.operation) || !repo.head || key === repo.head, run: () => confirmed(tr('git.cherryPickAsk', short, repo.branch || 'HEAD'), 'Cherry-Pick', { op: 'cherry_pick', hash: key }, 'primary') },
+        { label: tr('git.revert', short), disabled: Boolean(repo.operation) || !repo.head, run: () => confirmed(tr('git.revertAsk', short, repo.branch || 'HEAD'), 'Revert', { op: 'revert', hash: key }, 'primary') },
+        { label: tr('git.reset', repo.branch || 'HEAD'), disabled: Boolean(repo.operation) || !repo.head, run: () => reset(key, short) }, '-',
         { label: tr('git.copyHash'), run: () => api.copyText(key) },
       ]);
     });
@@ -258,6 +283,21 @@
       toolbar.replaceChildren(sideBtn, button('reload', 'git.refresh', reload), branchName, commitTool, pull, pushTool, fetch, stash);
       note.textContent = busy || (repo?.truncated && !committing ? tr('git.truncated', repo.commits.length) : '');
       note.hidden = !note.textContent;
+    }
+
+    // Leiste für einen offenen Merge, Rebase, Cherry-Pick oder Revert.
+    function drawOperation() {
+      const op = repo?.operation;
+      opBar.hidden = !op;
+      if (!op) { opBar.replaceChildren(); return; }
+      const conflicts = repo.status.filter(conflicted).length;
+      const action = (key, run, off) => { const b = h('button', { onclick: run }, tr(key)); b.disabled = Boolean(busy) || off; return b; };
+      const name = { merge: 'Merge', rebase: 'Rebase', 'cherry-pick': 'Cherry-Pick', revert: 'Revert' }[op];
+      opBar.replaceChildren(
+        h('span', {}, conflicts ? tr('git.opConflicts', name, conflicts) : tr('git.opReady', name)),
+        action('git.continue', () => act({ op: 'continue' }), conflicts > 0),
+        ...(op === 'merge' ? [] : [action('git.skip', () => confirmed(tr('git.skipAsk'), tr('git.skip'), { op: 'skip' }), false)]),
+        action('git.abort', () => confirmed(tr('git.abortAsk', name), tr('git.abort'), { op: 'abort' }), false));
     }
 
     function drawSide() {
@@ -393,6 +433,7 @@
     function draw() {
       translate(el);
       drawToolbar();
+      drawOperation();
       empty.hidden = Boolean(repo); empty.textContent = error ? tr(error) : tr('preview.loading');
       sideBox.hidden = !repo || !side || committing; history.hidden = !repo || committing; commitBox.hidden = !repo || !committing;
       if (!repo) return;

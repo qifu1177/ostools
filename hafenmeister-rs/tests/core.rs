@@ -1,6 +1,6 @@
 use hafenmeister::files::{self, Clash, Conflict, Mode, TransferRequest, TransferResult};
 use hafenmeister::net::{self, EndRequest, ScanRequest};
-use hafenmeister::git::{self, Action, Target};
+use hafenmeister::git::{self, Action, ResetMode, Target};
 use hafenmeister::preview;
 use hafenmeister::term;
 use std::fs;
@@ -545,3 +545,152 @@ fn git_lehnt_fremde_ordner_und_optionen_ab() {
     }
     assert!(git::details(&dir, "--output=x").unwrap_err().starts_with("err.git_name"));
 }
+
+/// main und neu ändern dieselbe Zeile unterschiedlich; ausgecheckt ist main.
+fn diverged(tmp: &Tmp) -> String {
+    let dir = repo(tmp);
+    let write = |text: &str| {
+        fs::write(tmp.p("a/f"), text).unwrap();
+        stage(&dir, &["f"]);
+        commit(&dir, text.trim());
+    };
+    write("1\n");
+    let head = git::load(&dir).unwrap().head;
+    git::act(&dir, &Action::Branch { name: "neu".into(), at: head }).unwrap();
+    write("2\n");
+    git::act(&dir, &Action::Checkout { name: "main".into() }).unwrap();
+    write("3\n");
+    dir
+}
+
+fn resolve(tmp: &Tmp, dir: &str) {
+    fs::write(tmp.p("a/f"), "23\n").unwrap();
+    stage(dir, &["f"]);
+    git::act(dir, &Action::Continue).unwrap();
+}
+
+#[test]
+fn git_merge_mit_konflikt() {
+    let tmp = Tmp::new();
+    let dir = diverged(&tmp);
+    let merge = Action::Merge { name: "neu".into() };
+    assert!(git::act(&dir, &merge).is_err());
+    assert_eq!(git::load(&dir).unwrap().operation, Some("merge"));
+    assert!(codes(&dir).contains(&("f".into(), 'U', 'U')));
+    git::act(&dir, &Action::Abort).unwrap();
+    assert_eq!((git::load(&dir).unwrap().operation, tmp.read("a/f").as_str()), (None, "3\n"));
+
+    assert!(git::act(&dir, &merge).is_err());
+    resolve(&tmp, &dir);
+    let r = git::load(&dir).unwrap();
+    assert_eq!(r.operation, None);
+    assert_eq!(git::details(&dir, &r.head).unwrap().parents.len(), 2);
+}
+
+#[test]
+fn git_rebase_mit_konflikt() {
+    let tmp = Tmp::new();
+    let dir = diverged(&tmp);
+    let main = git::load(&dir).unwrap().head;
+    git::act(&dir, &Action::Checkout { name: "neu".into() }).unwrap();
+    let rebase = Action::Rebase { onto: "main".into() };
+    assert!(git::act(&dir, &rebase).is_err());
+    assert_eq!(git::load(&dir).unwrap().operation, Some("rebase"));
+    resolve(&tmp, &dir);
+    let r = git::load(&dir).unwrap();
+    assert_eq!((r.operation, r.branch.as_str()), (None, "neu"));
+    assert_eq!(git::details(&dir, &r.head).unwrap().parents, [main]);
+}
+
+#[test]
+fn git_cherry_pick_und_auslassen() {
+    let tmp = Tmp::new();
+    let dir = diverged(&tmp);
+    let other = git::load(&dir).unwrap().refs.into_iter().find(|r| r.name == "neu").unwrap().hash;
+    let pick = Action::CherryPick { hash: other };
+    assert!(git::act(&dir, &pick).is_err());
+    assert_eq!(git::load(&dir).unwrap().operation, Some("cherry-pick"));
+    git::act(&dir, &Action::Skip).unwrap();
+    assert_eq!((git::load(&dir).unwrap().operation, tmp.read("a/f").as_str()), (None, "3\n"));
+
+    assert!(git::act(&dir, &pick).is_err());
+    resolve(&tmp, &dir);
+    let r = git::load(&dir).unwrap();
+    assert_eq!((r.operation, r.commits.iter().filter(|c| c.subject == "2").count()), (None, 2));
+}
+
+#[test]
+fn git_cherry_pick_eines_merge_commits() {
+    let tmp = Tmp::new();
+    let dir = diverged(&tmp);
+    let base = git::load(&dir).unwrap().head;
+    assert!(git::act(&dir, &Action::Merge { name: "neu".into() }).is_err());
+    resolve(&tmp, &dir);
+    let merge = git::load(&dir).unwrap().head;
+    git::act(&dir, &Action::Branch { name: "ziel".into(), at: base }).unwrap();
+    git::act(&dir, &Action::CherryPick { hash: merge }).unwrap();
+    assert_eq!(tmp.read("a/f"), "23\n");
+}
+
+#[test]
+fn git_ohne_offenen_vorgang() {
+    let tmp = Tmp::new();
+    let dir = repo(&tmp);
+    for action in [Action::Continue, Action::Skip, Action::Abort] {
+        assert!(git::act(&dir, &action).unwrap_err().starts_with("err.git_noop"), "{action:?}");
+    }
+    for action in [Action::Merge { name: "--abort".into() }, Action::Rebase { onto: "-i".into() }, Action::CherryPick { hash: "--quit".into() }, Action::Revert { hash: "--quit".into() }, Action::Reset { hash: "--hard".into(), mode: ResetMode::Soft }] {
+        assert!(git::act(&dir, &action).unwrap_err().starts_with("err.git_name"), "{action:?}");
+    }
+}
+
+#[test]
+fn git_revert_mit_konflikt() {
+    let tmp = Tmp::new();
+    let dir = diverged(&tmp);
+    let head = git::load(&dir).unwrap().head;
+    git::act(&dir, &Action::Revert { hash: head.clone() }).unwrap();
+    assert_eq!(tmp.read("a/f"), "1\n");
+
+    // Die Zeile wurde inzwischen wieder geändert, das erneute Zurücknehmen kollidiert.
+    fs::write(tmp.p("a/f"), "4\n").unwrap();
+    stage(&dir, &["f"]);
+    commit(&dir, "4");
+    let revert = Action::Revert { hash: head };
+    assert!(git::act(&dir, &revert).is_err());
+    assert_eq!(git::load(&dir).unwrap().operation, Some("revert"));
+    git::act(&dir, &Action::Abort).unwrap();
+    assert_eq!((git::load(&dir).unwrap().operation, tmp.read("a/f").as_str()), (None, "4\n"));
+
+    assert!(git::act(&dir, &revert).is_err());
+    resolve(&tmp, &dir);
+    assert_eq!((git::load(&dir).unwrap().operation, tmp.read("a/f").as_str()), (None, "23\n"));
+}
+
+#[test]
+fn git_revert_eines_merge_commits() {
+    let tmp = Tmp::new();
+    let dir = diverged(&tmp);
+    assert!(git::act(&dir, &Action::Merge { name: "neu".into() }).is_err());
+    resolve(&tmp, &dir);
+    let merge = git::load(&dir).unwrap().head;
+    git::act(&dir, &Action::Revert { hash: merge }).unwrap();
+    assert_eq!(tmp.read("a/f"), "3\n");
+}
+
+#[test]
+fn git_reset_in_allen_arten() {
+    let tmp = Tmp::new();
+    let dir = diverged(&tmp);
+    let head = git::load(&dir).unwrap().head;
+    let base = git::details(&dir, &head).unwrap().parents.remove(0);
+    let reset = |hash: &str, mode| git::act(&dir, &Action::Reset { hash: hash.into(), mode }).unwrap();
+    for (mode, code, text) in [(ResetMode::Soft, Some(('M', ' ')), "3\n"), (ResetMode::Mixed, Some((' ', 'M')), "3\n"), (ResetMode::Hard, None, "1\n")] {
+        reset(&head, ResetMode::Hard);
+        reset(&base, mode);
+        assert_eq!(git::load(&dir).unwrap().head, base);
+        assert_eq!(codes(&dir), code.map(|(i, w)| ("f".to_string(), i, w)).into_iter().collect::<Vec<_>>(), "{mode:?}");
+        assert_eq!(tmp.read("a/f"), text, "{mode:?}");
+    }
+}
+

@@ -17,6 +17,8 @@ pub struct Repo {
     /// Leer, solange es noch keinen Commit gibt.
     pub head: String,
     pub upstream: String,
+    /// "merge", "rebase", "cherry-pick" oder "revert", solange einer davon noch offen ist.
+    pub operation: Option<&'static str>,
     pub ahead: u32,
     pub behind: u32,
     pub refs: Vec<Ref>,
@@ -85,6 +87,15 @@ pub enum Target {
     Work { path: String, untracked: bool },
 }
 
+/// Was `git reset` außer dem Zweig mitnimmt: nichts, den Index oder auch das Arbeitsverzeichnis.
+#[derive(Deserialize, Debug, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+pub enum ResetMode {
+    Soft,
+    Mixed,
+    Hard,
+}
+
 #[derive(Deserialize, Debug)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Action {
@@ -99,6 +110,18 @@ pub enum Action {
     Fetch,
     Pull,
     Push,
+    Merge { name: String },
+    /// Den aktuellen Zweig auf `onto` neu aufsetzen
+    Rebase { onto: String },
+    CherryPick { hash: String },
+    /// Die Änderungen eines Commits durch einen neuen Commit zurücknehmen
+    Revert { hash: String },
+    /// Den aktuellen Zweig auf `hash` setzen
+    Reset { hash: String, mode: ResetMode },
+    /// Den offenen Vorgang fortsetzen, seinen aktuellen Commit auslassen oder ihn abbrechen
+    Continue,
+    Skip,
+    Abort,
     Stash,
     StashApply { name: String },
     StashPop { name: String },
@@ -113,6 +136,8 @@ fn command(dir: &str) -> Command {
         // Ohne Terminal darf git nicht auf eine Eingabe warten.
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")
+        // Vorgeschlagene Nachrichten (Merge, Rebase) werden übernommen, statt einen Editor zu öffnen.
+        .env("GIT_EDITOR", "true")
         .stdin(Stdio::null());
     #[cfg(windows)]
     {
@@ -143,6 +168,19 @@ fn git(dir: &str, args: &[&str]) -> Result<String, String> {
         return Err(failure(&out));
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Welcher Vorgang nach Konflikten oder aus dem Terminal noch offen ist.
+fn operation(root: &str) -> Result<Option<&'static str>, String> {
+    // Rebase zuerst: Er kann selbst CHERRY_PICK_HEAD hinterlassen.
+    const MARKS: [(&str, &str); 5] =
+        [("rebase-merge", "rebase"), ("rebase-apply/rebasing", "rebase"), ("MERGE_HEAD", "merge"), ("CHERRY_PICK_HEAD", "cherry-pick"), ("REVERT_HEAD", "revert")];
+    let mut args = vec!["rev-parse"];
+    for (file, _) in MARKS {
+        args.extend(["--git-path", file]);
+    }
+    let paths = git(root, &args)?;
+    Ok(paths.lines().zip(MARKS).find(|(path, _)| Path::new(root).join(path).exists()).map(|(_, (_, op))| op))
 }
 
 /// Liest den ganzen Zustand des Repositorys, in dem `dir` liegt.
@@ -191,7 +229,8 @@ pub fn load(dir: &str) -> Result<Repo, String> {
     let truncated = commits.len() > MAX_COMMITS;
     commits.truncate(MAX_COMMITS);
 
-    Ok(Repo { root, branch, head, upstream, ahead, behind, refs, remotes, stashes, status, commits, truncated })
+    let operation = operation(&root)?;
+    Ok(Repo { root, branch, head, upstream, operation, ahead, behind, refs, remotes, stashes, status, commits, truncated })
 }
 
 fn parse_refs(text: &str) -> Vec<Ref> {
@@ -396,6 +435,28 @@ pub fn act(root: &str, action: &Action) -> Result<(), String> {
         // Nur vorspulen; ein Merge oder Rebase bleibt eine bewusste Entscheidung im Terminal.
         Action::Pull => run(&["pull", "--ff-only"]),
         Action::Push => push(root),
+        Action::Merge { name } => {
+            check_name(name)?;
+            run(&["merge", "--no-edit", name])
+        }
+        Action::Rebase { onto } => {
+            check_name(onto)?;
+            run(&["rebase", onto])
+        }
+        Action::CherryPick { hash } => pick(root, &["cherry-pick"], hash),
+        Action::Revert { hash } => pick(root, &["revert", "--no-edit"], hash),
+        Action::Reset { hash, mode } => {
+            check_hash(hash)?;
+            let flag = match mode {
+                ResetMode::Soft => "--soft",
+                ResetMode::Mixed => "--mixed",
+                ResetMode::Hard => "--hard",
+            };
+            run(&["reset", "-q", flag, hash, "--"])
+        }
+        Action::Continue => resume(root, "--continue"),
+        Action::Skip => resume(root, "--skip"),
+        Action::Abort => resume(root, "--abort"),
         Action::Stash => run(&["stash", "push", "--include-untracked"]),
         Action::StashApply { name } => {
             check_name(name)?;
@@ -410,6 +471,17 @@ pub fn act(root: &str, action: &Action) -> Result<(), String> {
             run(&["stash", "drop", name])
         }
     }
+}
+
+/// Cherry-Pick oder Revert eines Commits. Bei einem Merge-Commit zählen die Änderungen gegenüber dem ersten Elternteil.
+fn pick(root: &str, command: &[&str], hash: &str) -> Result<(), String> {
+    let mainline: &[&str] = if parents(root, hash)?.len() > 1 { &["-m", "1"] } else { &[] };
+    git(root, &[command, mainline, &[hash]].concat()).map(drop)
+}
+
+fn resume(root: &str, flag: &str) -> Result<(), String> {
+    let op = operation(root)?.ok_or_else(|| msg("err.git_noop", &[]))?;
+    git(root, &[op, flag]).map(drop)
 }
 
 fn push(root: &str) -> Result<(), String> {
