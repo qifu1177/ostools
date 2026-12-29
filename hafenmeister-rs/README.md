@@ -37,6 +37,8 @@ stellt wieder gleiche Breiten ein.
 | Taste | Wirkung |
 |---|---|
 | F5 / F6 | Auswahl ins andere Fenster kopieren / verschieben |
+| F3 | Vorschau anstelle des rechten Fensters ein- oder ausblenden |
+| Strg+S | In der Vorschau speichern |
 | F7 / F2 / Entf | Neuer Ordner / Umbenennen / In den Papierkorb |
 | Strg+T / Strg+W / Strg+Tab | Tab öffnen / schließen / wechseln |
 | Tab | Anderes Fenster |
@@ -45,12 +47,20 @@ stellt wieder gleiche Breiten ein.
 | Strg+H | Punktdateien zeigen oder ausblenden |
 | Beim Ablegen Strg / Umschalt | Direkt kopieren / verschieben, ohne Rückfrage |
 
+## Vorschau
+
+F3 oder der Knopf „Vorschau“ zeigt rechts die links ausgewählte Datei: Bild, Video, PDF, Markdown oder Text.
+Text und Markdown (UTF-8, bis 2 MB) lassen sich bearbeiten und speichern. Solange die Vorschau offen ist,
+ist das Übertragen ins rechte Fenster gesperrt. Welche Bild- und Videoformate laufen, hängt vom Webview des
+Systems ab; unter Linux zeigt WebKitGTK keine PDFs an.
+
 ## Aufbau
 
 - `src/main.rs`: Fenster und Tauri-Commands
 - `src/net.rs`: Ports lesen (netstat/lsof), scannen, Prozesse beenden
 - `src/files.rs`: Ordner lesen, kopieren, verschieben
-- `tests/core.rs`: Tests für `net` und `files`
+- `src/preview.rs`: Text lesen und speichern, Markdown in HTML wandeln
+- `tests/core.rs`: Tests für `net`, `files` und `preview`
 - `ui/i18n.js`: alle Texte in drei Sprachen. Das Backend schickt nur Schlüssel (`msg()` in `src/lib.rs`).
 - `ui/`: Oberfläche. `bridge.js` stellt `window.api` bereit, `dnd.js` übernimmt Ziehen und Ablegen.
   Schrift: Archivo (SIL Open Font License)

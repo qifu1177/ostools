@@ -94,10 +94,11 @@
   function buttons() {
     const p = panes[focus]; if (!tabOf(p)) return;
     const none = !selected(p).length;
-    $('#do-copy').disabled = none; $('#do-move').disabled = none;
+    $('#do-copy').disabled = none || preview.isOpen(); $('#do-move').disabled = none || preview.isOpen();
     const to = tabOf(other(p))?.path;
     $('#do-copy').title = tr('files.copyTo', to); $('#do-move').title = tr('files.moveTo', to);
     for (const q of panes) { if (!tabOf(q)) continue; const n = selected(q).length; q.ui.rename.disabled = n !== 1; q.ui.trash.disabled = !n; }
+    if (preview.isOpen()) { const s = selected(panes[0]); preview.update(s.length === 1 && !s[0].dir ? s[0] : null); }
   }
 
   // ---------- Breite der Fenster ----------
@@ -123,11 +124,21 @@
       if (grab === null) return;
       grab = null;
       // Den sichtbaren Anteil merken, nicht den über die Mindestbreite hinaus gezogenen.
-      const [a, b] = panes.map((p) => p.el.offsetWidth);
+      const [a, b] = [panes[0].el, preview.isOpen() ? $('#preview') : panes[1].el].map((x) => x.offsetWidth);
       applySplit(a / (a + b)); persist();
     });
     bar.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) { applySplit(0.5); persist(); } });
   }
+
+  // ---------- Vorschau ----------
+  async function togglePreview() {
+    if (!started) return;
+    if (!preview.isOpen()) preview.open(); else if (!(await preview.close())) return;
+    panes[1].el.hidden = preview.isOpen();
+    $('#do-preview').setAttribute('aria-pressed', String(preview.isOpen()));
+    setFocus(0); panes[0].ui.list.focus();
+  }
+  $('#do-preview').onclick = togglePreview;
 
   // ---------- Tabs ----------
   function addTab(p, path = tabOf(p).path) { p.tabs.splice(p.active + 1, 0, newTab(path)); switchTab(p, p.active + 1); }
@@ -377,6 +388,7 @@
 
   function send(mode) {
     const p = panes[focus]; const s = selected(p); if (!s.length) return;
+    if (preview.isOpen()) { toast(tr('preview.blocked')); return; }
     const dest = tabOf(other(p));
     if (dest.error) { showError(tr('files.noTarget'), new Error(dest.error)); return; }
     if (dest.path === tabOf(p).path) { toast(tr('files.sameFolder')); return; }
@@ -419,9 +431,9 @@
     const ctrl = (key) => `${tr('key.ctrl')}+${key}`;
     openMenu(e.clientX, e.clientY, x ? [
       { label: tr('files.open'), key: 'Enter', run: () => open(p, x) },
-      ...(x.dir ? [{ label: tr('files.openNewTab'), run: () => addTab(p, x.path) }, { label: tr(`files.open${side}`), run: () => addTab(there, x.path) }] : []),
+      ...(x.dir ? [{ label: tr('files.openNewTab'), run: () => addTab(p, x.path) }, { label: tr(`files.open${side}`), disabled: preview.isOpen(), run: () => addTab(there, x.path) }] : []),
       { label: tr('files.reveal'), run: () => api.files.reveal(x.path) }, '-',
-      { label: tr(`files.copy${side}`), key: 'F5', run: () => send('copy') }, { label: tr(`files.move${side}`), key: 'F6', run: () => send('move') }, '-',
+      { label: tr(`files.copy${side}`), key: 'F5', disabled: preview.isOpen(), run: () => send('copy') }, { label: tr(`files.move${side}`), key: 'F6', disabled: preview.isOpen(), run: () => send('move') }, '-',
       { label: tr('files.copy'), key: ctrl('C'), run: () => setClip(p, 'copy') }, { label: tr('files.cut'), key: ctrl('X'), run: () => setClip(p, 'move') },
       { label: tr('files.copyPath'), run: () => { api.copyText(s.map((y) => y.path).join('\n')); toast(tr('files.pathCopied')); } }, '-',
       { label: tr('files.rename'), key: 'F2', disabled: s.length !== 1, run: () => doRename(p) }, { label: tr('files.delete'), key: tr('key.del'), run: () => doTrash(p) },
@@ -438,6 +450,9 @@
     if (currentView !== 'files' || $('#dialog').open || !started) return;
     const p = panes[focus]; const t = tabOf(p); const k = e.key; const m = mod(e);
     const done = () => e.preventDefault();
+    if (k === 'F3') { done(); return togglePreview(); }
+    // Im Editor gelten die gewohnten Tasten des Textfelds.
+    if (preview.contains(e.target)) { if (k === 'Escape') panes[0].ui.list.focus(); return; }
     if (k === 'F5') { done(); return send('copy'); }
     if (k === 'F6') { done(); return send('move'); }
     if (k === 'F7') { done(); return doMkdir(p); }
@@ -451,7 +466,7 @@
     if (e.altKey && k === 'ArrowLeft') { done(); return history(p, 'back', 'fwd'); }
     if (e.altKey && k === 'ArrowRight') { done(); return history(p, 'fwd', 'back'); }
     if (document.activeElement !== p.ui.list) return;
-    if (k === 'Tab' && !e.shiftKey) { done(); return other(p).ui.list.focus(); }
+    if (k === 'Tab' && !e.shiftKey) { done(); return preview.isOpen() ? preview.focus() : other(p).ui.list.focus(); }
     if (k === 'F2') { done(); return doRename(p); }
     if (k === 'Delete') { done(); return doTrash(p); }
     if (k === 'Backspace') { done(); return goUp(p); }

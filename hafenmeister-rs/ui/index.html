@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: asset: http://asset.localhost; media-src asset: http://asset.localhost; frame-src asset: http://asset.localhost; connect-src ipc: http://ipc.localhost">
 <title>Hafenmeister</title>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -53,8 +53,10 @@
     <div class="transfer" role="group" data-i18n-aria="files.transferGroup">
       <button id="do-copy"><svg class="arrow" viewBox="0 0 24 14" aria-hidden="true"><path d="M1 7h21M16 1l6 6-6 6"/></svg><span data-i18n="files.copy">Kopieren</span><kbd>F5</kbd></button>
       <button id="do-move"><svg class="arrow" viewBox="0 0 24 14" aria-hidden="true"><path d="M1 7h21M16 1l6 6-6 6"/></svg><span data-i18n="files.move">Verschieben</span><kbd>F6</kbd></button>
+      <button id="do-preview" aria-pressed="false"><span data-i18n="preview.title">Vorschau</span><kbd>F3</kbd></button>
     </div>
     <section class="pane" data-pane="1" data-i18n-aria="files.right"></section>
+    <section class="pane" id="preview" data-i18n-aria="preview.title" hidden></section>
   </div>
   <div id="jobs"></div>
 </main>
@@ -89,6 +91,7 @@
 <script src="common.js"></script>
 <script src="settings.js"></script>
 <script src="ports.js"></script>
+<script src="preview.js"></script>
 <script src="files.js"></script>
 </body>
 </html>

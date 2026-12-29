@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use hafenmeister::{files, net};
+use hafenmeister::{files, net, preview};
 use notify::{RecursiveMode, Watcher};
 use serde::Serialize;
 use serde_json::Value;
@@ -155,6 +155,24 @@ async fn files_reveal(path: String) -> Result<(), String> {
     blocking(move || tauri_plugin_opener::reveal_item_in_dir(path).map_err(|e| e.to_string())).await
 }
 
+/// Gibt genau diese Datei für die Anzeige von Bild, Video oder PDF frei.
+#[tauri::command]
+fn preview_allow(app: AppHandle, path: String) -> Result<(), String> {
+    app.asset_protocol_scope().allow_file(path).map_err(|e| e.to_string())
+}
+#[tauri::command]
+async fn preview_read(path: String) -> Result<preview::Text, String> {
+    blocking(move || preview::read_text(&path)).await
+}
+#[tauri::command]
+async fn preview_write(path: String, text: String, crlf: bool, expected: Option<f64>) -> Result<preview::Saved, String> {
+    blocking(move || preview::write_text(&path, &text, crlf, expected)).await
+}
+#[tauri::command]
+async fn preview_markdown(text: String) -> Result<String, String> {
+    blocking(move || Ok(preview::markdown(&text))).await
+}
+
 #[derive(Clone, Serialize)]
 struct Changed {
     pane: u8,
@@ -214,7 +232,7 @@ fn state_save(app: AppHandle, state: Value) -> Result<(), String> {
 // Ohne eigenes Menü schlösse Cmd+W unter macOS das Fenster statt des Tabs.
 #[cfg(target_os = "macos")]
 fn menu(app: &AppHandle, lang: &str) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
-    use tauri::menu::{Menu, PredefinedMenuItem as Item, Submenu};
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem as Item, Submenu};
     let [about, hide, others, quit, edit_title, undo, redo, cut, copy, paste, all] = match lang {
         "de" => [
             "Über Hafenmeister", "Hafenmeister ausblenden", "Andere ausblenden", "Hafenmeister beenden",
@@ -239,7 +257,8 @@ fn menu(app: &AppHandle, lang: &str) -> tauri::Result<tauri::menu::Menu<tauri::W
             &Item::hide(app, Some(hide))?,
             &Item::hide_others(app, Some(others))?,
             &Item::separator(app)?,
-            &Item::quit(app, Some(quit))?,
+            // Eigener Eintrag: Er schließt das Fenster, damit die Oberfläche nach ungespeicherten Änderungen fragen kann.
+            &MenuItem::with_id(app, "quit", quit, true, Some("CmdOrCtrl+Q"))?,
         ],
     )?;
     let edit = Submenu::with_items(
@@ -286,7 +305,14 @@ fn main() {
         .manage(Watchers::default())
         .manage(Clip::default());
     #[cfg(target_os = "macos")]
-    let builder = builder.menu(|app| menu(app, "en"));
+    let builder = builder.menu(|app| menu(app, "en")).on_menu_event(|app, event| {
+        if event.id() == "quit" {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.set_focus();
+                let _ = w.close();
+            }
+        }
+    });
     builder
         .invoke_handler(tauri::generate_handler![
             ports_list,
@@ -303,6 +329,10 @@ fn main() {
             files_open,
             files_reveal,
             files_watch,
+            preview_allow,
+            preview_read,
+            preview_write,
+            preview_markdown,
             clipboard_write,
             state_load,
             state_save,

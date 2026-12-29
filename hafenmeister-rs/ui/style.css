@@ -175,5 +175,25 @@ dialog input { width: 100%; margin-bottom: 4px; }
 dialog .buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
+/* Vorschau anstelle des rechten Fensters */
+.transfer button[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: var(--deep); }
+.transfer button[aria-pressed=true] kbd { color: inherit; }
+.preview-head { flex: none; display: flex; align-items: center; gap: 6px; padding: 7px 8px; background: var(--shallow); }
+.preview-head strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#preview > .note { padding: 6px 10px; background: var(--land); color: var(--ink); }
+.preview-body { flex: 1; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--coast); }
+.preview-body img, .preview-body video { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
+.preview-body img { object-fit: scale-down; }
+.preview-body iframe { flex: 1; width: 100%; border: 0; }
+.preview-body textarea { flex: 1; resize: none; border: 0; padding: 10px; background: var(--deep); color: var(--ink); font: 12.5px/1.5 ui-monospace, Menlo, Consolas, monospace; user-select: text; }
+.preview-body textarea:focus-visible, .markdown:focus-visible { outline-offset: -2px; }
+.markdown { flex: 1; overflow: auto; padding: 4px 16px 16px; overflow-wrap: anywhere; user-select: text; }
+.markdown pre { overflow: auto; padding: 10px; background: var(--shallow); }
+.markdown code { font-family: ui-monospace, Menlo, Consolas, monospace; }
+.markdown img { max-width: 100%; }
+.markdown table { width: auto; table-layout: auto; }
+.markdown th, .markdown td { position: static; height: auto; padding: 4px 10px; border: 1px solid var(--coast); white-space: normal; box-shadow: none; color: var(--ink); }
+.markdown th:first-child, .markdown td:first-child { padding-left: 10px; }
+
 /* Vorschau beim Ziehen */
 .drag-ghost { position: fixed; z-index: 40; pointer-events: none; }

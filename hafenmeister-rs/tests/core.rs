@@ -1,5 +1,6 @@
 use hafenmeister::files::{self, Clash, Conflict, Mode, TransferRequest, TransferResult};
 use hafenmeister::net::{self, EndRequest, ScanRequest};
+use hafenmeister::preview;
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
@@ -249,4 +250,61 @@ fn auflisten_und_pfade() {
     assert!(f.hidden && !f.dir && f.size == 3 && f.mtime > 0.0);
     assert_eq!(l.crumbs.last().unwrap().path, l.path);
     assert!(files::normalize("relativ/pfad").is_err());
+}
+
+#[test]
+fn vorschau_speichert_mit_crlf_und_erkennt_fremde_aenderungen() {
+    let t = Tmp::new();
+    let f = t.s("a/x.txt");
+    fs::write(&f, "eins\r\nzwei\r\n").unwrap();
+    let read = preview::read_text(&f).unwrap();
+    assert_eq!((read.text.as_str(), read.crlf), ("eins\nzwei\n", true));
+    let saved = preview::write_text(&f, "drei\n", read.crlf, Some(read.mtime)).unwrap();
+    assert_eq!((t.read("a/x.txt").as_str(), saved.size), ("drei\r\n", 6));
+    let stale = preview::write_text(&f, "vier", false, Some(saved.mtime - 5000.0));
+    assert_eq!(stale.unwrap_err(), "err.changed_on_disk");
+    assert_eq!(t.read("a/x.txt"), "drei\r\n");
+    preview::write_text(&f, "vier", false, None).unwrap();
+    assert_eq!(t.read("a/x.txt"), "vier");
+    assert_eq!(fs::read_dir(t.p("a")).unwrap().count(), 1, "keine Zwischendatei übrig");
+}
+
+#[test]
+fn vorschau_lehnt_binaere_grosse_und_schreibgeschuetzte_dateien_ab() {
+    let t = Tmp::new();
+    fs::write(t.p("a/bin"), [1u8, 0, 2]).unwrap();
+    fs::write(t.p("a/latin1"), [0xe4u8]).unwrap();
+    fs::write(t.p("a/gross"), vec![b'x'; preview::MAX_TEXT as usize + 1]).unwrap();
+    assert_eq!(preview::read_text(&t.s("a/bin")).unwrap_err(), "err.not_text");
+    assert_eq!(preview::read_text(&t.s("a/latin1")).unwrap_err(), "err.not_text");
+    assert_eq!(preview::read_text(&t.s("a/gross")).unwrap_err(), "err.too_big");
+    assert!(preview::write_text(&t.s("a/fehlt"), "x", false, None).is_err());
+    fs::write(t.p("a/fest"), "alt").unwrap();
+    let mut perms = fs::metadata(t.p("a/fest")).unwrap().permissions();
+    perms.set_readonly(true);
+    fs::set_permissions(t.p("a/fest"), perms).unwrap();
+    assert_eq!(preview::write_text(&t.s("a/fest"), "neu", false, None).unwrap_err(), "err.read_only");
+    assert_eq!(t.read("a/fest"), "alt");
+}
+
+#[cfg(unix)]
+#[test]
+fn vorschau_behaelt_verknuepfung_und_rechte() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let t = Tmp::new();
+    fs::write(t.p("a/skript"), "alt").unwrap();
+    fs::set_permissions(t.p("a/skript"), fs::Permissions::from_mode(0o750)).unwrap();
+    symlink(t.p("a/skript"), t.p("b/link")).unwrap();
+    preview::write_text(&t.s("b/link"), "neu", false, None).unwrap();
+    assert!(fs::symlink_metadata(t.p("b/link")).unwrap().is_symlink());
+    assert_eq!(t.read("a/skript"), "neu");
+    assert_eq!(fs::metadata(t.p("a/skript")).unwrap().permissions().mode() & 0o777, 0o750);
+}
+
+#[test]
+fn markdown_schleust_kein_html_ein() {
+    let html = preview::markdown("# Titel\n\n<script>x()</script>\n\n<img src=x onerror=y>\n\n[a](javascript:alert(1)) [b](https://example.org)\n");
+    assert!(html.contains("<h1>Titel</h1>"));
+    assert!(!html.contains("<script") && !html.contains("<img") && !html.contains("javascript:"));
+    assert!(html.contains("https://example.org"));
 }
