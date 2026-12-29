@@ -114,10 +114,10 @@ td.act button { height: 26px; color: var(--mark); }
 .icon svg, .transfer .arrow, .transfer .glyph { fill: none; stroke: currentColor; stroke-width: 1.7; }
 .icon svg { width: 16px; height: 16px; }
 .crumbs { flex: 1; min-width: 0; height: 30px; display: flex; align-items: center; background: var(--deep); border: 1px solid var(--coast); border-radius: 3px; overflow: hidden; cursor: text; }
-.crumbs .trail { display: flex; min-width: 0; margin-right: auto; overflow: hidden; justify-content: flex-end; }
-.crumbs button { border: 0; height: 28px; padding: 0 6px; background: none; flex: none; }
+.crumbs .trail { display: flex; min-width: 0; padding: 0 6px; margin-right: auto; overflow: hidden; justify-content: flex-end; }
+.crumbs button { border: 0; height: 28px; padding: 0; background: none; flex: none; }
 .crumbs button:last-child { font-weight: 620; }
-.crumbs button + button::before { content: '/'; color: var(--ink-2); margin-right: 8px; margin-left: -4px; font-weight: 400; }
+.crumbs button + button::before { content: '/'; color: var(--ink-2); font-weight: 400; }
 .crumbs button.root + button::before { content: none; }
 .where > input { flex: 1; min-width: 0; }
 .where select { max-width: 104px; }
