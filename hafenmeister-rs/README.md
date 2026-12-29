@@ -78,6 +78,8 @@ Repository, in dem der Ordner des linken Fensters liegt. Aufbau und Bedienung fo
 
 - Verlauf mit Revisionsgraph und Marken für Zweige, Gegenstellen und Tags; Arbeitsverzeichnis und Index stehen als
   eigene Zeilen obenan (höchstens 1000 Commits)
+- Suche im Verlauf nach Betreff, Autor, Commit-ID (ab 4 Zeichen), Zweig und Tag (Strg/Cmd+F; Enter und Umschalt+Enter
+  springen zum nächsten bzw. vorherigen Treffer, Esc leert). Durchsucht werden nur die gezeigten Commits.
 - Seitenleiste mit Zweigen, Gegenstellen, Tags und Stashes (Doppelklick: auschecken bzw. Stash anwenden)
 - Unter dem Verlauf Commit-Angaben, geänderte Dateien und Diff
 - Commit-Ansicht: Dateien vormerken und zurücknehmen (Doppelklick oder Enter), committen, amend, committen und pushen

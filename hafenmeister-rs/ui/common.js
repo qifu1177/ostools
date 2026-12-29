@@ -25,7 +25,7 @@ function svg(d, box = '0 0 16 16') {
 // Alle Symbole als Pfade im 16er-Raster.
 const ICONS = {
   folder: 'M1.5 3.5h4.6l1.5 1.8h6.9v8h-13z', file: 'M3.5 1.5h6l3 3v10h-9zM9.5 1.5v3h3',
-  back: 'M10 3L5 8l5 5', fwd: 'M6 3l5 5-5 5', up: 'M8 13V3.5M3.8 7.5L8 3.3l4.2 4.2', reload: 'M13 8a5 5 0 1 1-1.6-3.7M13.2 1.8v3h-3',
+  back: 'M10 3L5 8l5 5', fwd: 'M6 3l5 5-5 5', up: 'M8 13V3.5M3.8 7.5L8 3.3l4.2 4.2', down: 'M8 3v9.5M3.8 8.5L8 12.7l4.2-4.2', reload: 'M13 8a5 5 0 1 1-1.6-3.7M13.2 1.8v3h-3',
   search: 'M7 2.5a4.5 4.5 0 1 1 0 9a4.5 4.5 0 1 1 0-9zM10.3 10.3L14 14',
   grid: 'M2.5 2.5h4.5v4.5H2.5zM9 2.5h4.5v4.5H9zM2.5 9h4.5v4.5H2.5zM9 9h4.5v4.5H9z',
   newFolder: 'M1.5 3.5h4.6l1.5 1.8h6.9v8h-13zM8 7.3v4M6 9.3h4', newFile: 'M3.5 1.5h6l3 3v10h-9zM9.5 1.5v3h3M8 7v5M5.5 9.5h5',

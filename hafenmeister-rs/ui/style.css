@@ -243,6 +243,10 @@ dialog .buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap
 .git-side .git-ref.current { font-weight: 700; background: var(--select); }
 .git-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .git-revs { flex: 1; min-height: 60px; overflow: auto; }
+.git-find { flex: none; display: flex; align-items: center; gap: 4px; padding: 4px 6px; background: var(--shallow); border-bottom: 1px solid var(--coast); }
+.git-find input { flex: 1; min-width: 0; height: 27px; }
+.git-find button { flex: none; height: 27px; }
+.git-count { min-width: 44px; text-align: right; color: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
 .git-rev { display: flex; align-items: center; gap: 8px; height: 24px; padding-right: 8px; white-space: nowrap; }
 .git-rev span { overflow: hidden; text-overflow: ellipsis; }
 .git-rev .subject { flex: 1; min-width: 0; }
@@ -253,6 +257,7 @@ dialog .buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap
 @container (max-width: 520px) { .git-rev .author { display: none; } .git-side { flex-basis: 110px; } .git-rev .date { display: none; } }
 .git-rev.at-head .subject { font-weight: 700; }
 .git-rev.artificial .subject { font-style: italic; }
+.git-rev.hit { background: var(--land); box-shadow: inset 3px 0 var(--mark); }
 .git-rev:hover, .git-file:hover { background: var(--shallow); }
 .git-rev.sel, .git-file.sel { background: var(--select); }
 .git-graph { flex: none; fill: none; stroke-width: 1.8; }

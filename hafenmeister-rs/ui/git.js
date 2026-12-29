@@ -121,14 +121,24 @@
     const empty = h('div', { class: 'empty' });
 
     // ---------- Verlauf ----------
-    const revs = picker('git-revs', 'git.history', (key) => showRevision(key));
+    const revs = picker('git-revs', 'git.history', (key) => { drawCount(); showRevision(key); });
+    let hits = new Set();
+    const search = h('input', { type: 'search', spellcheck: 'false', 'data-i18n-placeholder': 'git.search', 'data-i18n-aria': 'git.search', oninput: () => find() });
+    const count = h('span', { class: 'git-count', role: 'status' });
+    const prevHit = button('up', 'git.searchPrev', () => step(-1));
+    const nextHit = button('down', 'git.searchNext', () => step(1));
+    const findBar = h('div', { class: 'git-find' }, search, count, prevHit, nextHit);
+    search.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); step(e.shiftKey ? -1 : 1); }
+      else if (e.key === 'Escape') { e.preventDefault(); search.value = ''; find(); revs.el.focus(); }
+    });
     const info = h('div', { class: 'git-info' });
     const changed = picker('git-files', 'git.tabDiff', () => showDiff());
     const diff = h('div', { class: 'git-diff', tabindex: '0' });
     const tabs = h('div', { class: 'git-tabs', role: 'tablist' });
     const bottom = h('div', { class: 'git-bottom' }, tabs, info, changed.el, diff);
     const grip = h('div', { class: 'git-grip' });
-    const history = h('div', { class: 'git-main' }, revs.el, grip, bottom);
+    const history = h('div', { class: 'git-main' }, findBar, revs.el, grip, bottom);
     grip.addEventListener('pointerdown', (e) => grip.setPointerCapture(e.pointerId));
     grip.addEventListener('pointermove', (e) => {
       if (!grip.hasPointerCapture(e.pointerId)) return;
@@ -167,6 +177,7 @@
     const el = h('div', { class: 'git' }, toolbar, opBar, note, body);
     el.addEventListener('keydown', (e) => {
       if (e.key === 'F5') { e.preventDefault(); e.stopPropagation(); reload(); }
+      else if (!committing && repo && mod(e) && !e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); e.stopPropagation(); search.focus(); search.select(); }
       else if (committing && mod(e) && e.key === 'Enter') { e.preventDefault(); if (!commitBtn.disabled) commit(false); }
     });
 
@@ -355,6 +366,38 @@
           h('span', { class: 'author' }, c.author || ''), h('span', { class: 'date' }, fake ? '' : date(c.time)), h('span', { class: 'id' }, fake ? '' : c.hash.slice(0, 8)));
       }));
       revs.el.scrollTop = scroll;
+      markHits();
+    }
+
+    // ---------- Suche ----------
+    // Sucht in den geladenen Revisionen; der Graph bleibt vollständig, Treffer werden nur markiert.
+    function markHits() {
+      const q = search.value.trim().toLowerCase();
+      const matches = (c) => [c.subject, c.author, ...repo.refs.filter((r) => r.hash === c.hash).map((r) => r.name)].some((t) => t.toLowerCase().includes(q))
+        // Kürzere Eingaben träfen zufällig viele Commit-IDs.
+        || (q.length >= 4 && c.hash.startsWith(q));
+      hits = new Set(q ? repo.commits.filter(matches).map((c) => c.hash) : []);
+      for (const row of revs.el.children) row.classList.toggle('hit', hits.has(row.dataset.key));
+      drawCount();
+    }
+    function drawCount() {
+      const at = [...hits].indexOf(revs.cur) + 1;
+      count.textContent = search.value.trim() ? `${at || '–'}/${hits.size}` : '';
+      prevHit.disabled = nextHit.disabled = !hits.size;
+    }
+    function goTo(key) { revs.select(key); revs.reveal(key); }
+    // Beim Tippen bleibt die Auswahl stehen, solange sie passt.
+    function find() {
+      markHits();
+      if (!hits.size) return;
+      if (hits.has(revs.cur)) revs.reveal(revs.cur); else goTo([...hits][0]);
+    }
+    // Nächster oder vorheriger Treffer ab der Auswahl, am Ende wieder von vorn.
+    function step(direction) {
+      const from = revs.keys.indexOf(revs.cur);
+      const list = direction > 0 ? [...hits] : [...hits].reverse();
+      const next = list.find((hash) => (revs.keys.indexOf(hash) - from) * direction > 0) ?? list[0];
+      if (next) goTo(next);
     }
 
     async function showRevision(key) {
