@@ -133,7 +133,7 @@
       else if (e.key === 'Escape') { e.preventDefault(); search.value = ''; find(); revs.el.focus(); }
     });
     const info = h('div', { class: 'git-info' });
-    const changed = picker('git-files', 'git.tabDiff', () => showDiff());
+    const changed = picker('git-files', 'git.tabDiff', () => showDiff(), (path) => openFile(changed, path, 'diff'));
     const diff = h('div', { class: 'git-diff', tabindex: '0' });
     const tabs = h('div', { class: 'git-tabs', role: 'tablist' });
     const bottom = h('div', { class: 'git-bottom' }, tabs, info, changed.el, diff);
@@ -174,12 +174,100 @@
       h('div', { class: 'git-compose' }, lineBar, commitDiff, message,
         h('div', { class: 'git-commit-bar' }, h('label', { class: 'check' }, amend, amendLabel), pushBtn, commitBtn)));
 
-    const body = h('div', { class: 'git-body' }, sideBox, history, commitBox, empty);
+    // ---------- Dateiverlauf und Blame ----------
+    let file = null; // { path, list, tab }; solange gesetzt, verdeckt die Dateiansicht den Rest
+    let fileToken = 0; let blameToken = 0;
+    const fileRevs = picker('git-revs', 'git.fileHistory', () => showFile());
+    const fileName = h('strong', { class: 'git-branch' });
+    const backBtn = button('back', 'git.fileBack', () => closeFile());
+    const fileTabs = h('div', { class: 'git-tabs', role: 'tablist' });
+    const fileDiff = h('div', { class: 'git-diff', tabindex: '0' });
+    const blameBox = h('div', { class: 'git-diff git-blame', tabindex: '0' });
+    const fileBox = h('div', { class: 'git-main git-filehist' }, h('div', { class: 'git-find' }, backBtn, fileName), fileRevs.el,
+      h('div', { class: 'git-bottom' }, fileTabs, fileDiff, blameBox));
+    fileBox.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeFile(); } });
+    blameBox.addEventListener('click', (e) => {
+      const hash = e.target.closest('[data-hash]')?.dataset.hash;
+      if (!hash) return;
+      if (!fileRevs.keys.includes(hash)) { toast(tr('git.notListed')); return; }
+      fileRevs.select(hash); fileRevs.reveal(hash);
+    });
+
+    // Stand, ab dem der Verlauf einer Datei aus der Liste gelesen wird, und ihr Name in diesem Stand.
+    function fileStart(list, path) {
+      if (list === changed && selected !== 'work' && selected !== 'index') return { hash: selected, path };
+      // Neue Dateien haben noch keinen Verlauf; umbenannte kennt HEAD nur unter dem alten Namen.
+      const s = repo.status.find((c) => c.path === path);
+      return !repo.head || !s || '?A'.includes(s.index) ? null : { hash: repo.head, path: s.from || path };
+    }
+    async function openFile(list, path, mode) {
+      const start = fileStart(list, path);
+      if (!start) { toast(tr('git.fileNone')); return; }
+      const mine = ++fileToken;
+      let revisions;
+      try { revisions = await api.git.history(repo.root, start.hash, start.path); } catch (e) { showError(tr('git.failed'), e); return; }
+      if (mine !== fileToken) return;
+      if (!revisions.length) { toast(tr('git.fileNone')); return; }
+      file = { path: start.path, list: revisions, tab: mode };
+      fileRevs.clear(); draw();
+      fileRevs.select(revisions[0].hash); fileRevs.el.scrollTop = 0; fileRevs.el.focus();
+    }
+    function closeFile() { fileToken++; file = null; draw(); view.focus(); }
+    function drawFile() {
+      fileName.textContent = fileName.title = file.path;
+      fileRevs.fill(file.list.map((r) => h('div', { class: 'git-rev', role: 'option', 'data-key': r.hash, title: r.from ? `${r.subject}\n${r.from} → ${r.path}` : r.subject },
+        h('b', { class: `code c${r.code}` }, r.code), h('span', { class: 'subject' }, r.subject),
+        h('span', { class: 'author' }, r.author), h('span', { class: 'date' }, date(r.time)), h('span', { class: 'id' }, r.hash.slice(0, 8)))));
+    }
+    function showFile() {
+      const rev = file?.list.find((r) => r.hash === fileRevs.cur);
+      if (!rev) return;
+      fileTabs.replaceChildren(...['diff', 'blame'].map((id) => h('button', { role: 'tab', 'aria-selected': String(file.tab === id), onclick: () => { file.tab = id; showFile(); } },
+        tr(id === 'diff' ? 'git.tabDiff' : 'git.blame'))));
+      fileDiff.hidden = file.tab !== 'diff'; blameBox.hidden = file.tab !== 'blame';
+      if (file.tab === 'diff') loadDiff(fileDiff, { kind: 'commit', hash: rev.hash, path: rev.path, from: rev.from });
+      else showBlame(rev);
+    }
+    async function showBlame(rev) {
+      const mine = ++blameToken;
+      const note = (text) => h('div', { class: 'meta' }, text);
+      const key = `${locale()} ${rev.hash} ${rev.path}`;
+      if (blameBox.dataset.key === key) return;
+      blameBox.dataset.key = ''; blameBox.replaceChildren();
+      if (rev.code === 'D') { blameBox.replaceChildren(note(tr('git.blameDeleted'))); return; }
+      let data;
+      try { data = await api.git.blame(repo.root, rev.hash, rev.path); } catch (e) { if (mine === blameToken) blameBox.replaceChildren(note(tr(e.message))); return; }
+      if (mine !== blameToken) return;
+      // Die Angaben zum Commit stehen nur über der ersten Zeile eines Blocks.
+      blameBox.replaceChildren(...data.lines.map((l, i) => {
+        const first = l.hash !== data.lines[i - 1]?.hash;
+        return h('div', { class: first ? 'first' : '' },
+          h('span', { class: 'who', 'data-hash': l.hash, title: `${l.hash.slice(0, 8)} ${l.author}, ${date(l.time)}\n${l.subject}` }, first ? `${l.hash.slice(0, 8)} ${l.author}` : ''),
+          h('span', { class: 'no' }, String(i + 1)), l.text);
+      }), ...(data.truncated ? [note('…')] : []));
+      blameBox.dataset.key = key; blameBox.scrollTop = 0;
+    }
+    // Kontextmenü der Dateilisten
+    for (const list of [changed, unstaged, staged]) {
+      list.el.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        const path = e.target.closest('[data-key]')?.dataset.key;
+        if (!path) return;
+        if (!list.sel.has(path)) list.select(path);
+        const off = !fileStart(list, path);
+        openMenu(e.clientX, e.clientY, [
+          { label: tr('git.fileHistory'), disabled: off, run: () => openFile(list, path, 'diff') },
+          { label: tr('git.blame'), disabled: off, run: () => openFile(list, path, 'blame') },
+        ]);
+      });
+    }
+
+    const body = h('div', { class: 'git-body' }, sideBox, history, commitBox, fileBox, empty);
     const el = h('div', { class: 'git' }, toolbar, opBar, note, body);
     el.addEventListener('keydown', (e) => {
       if (e.key === 'F5') { e.preventDefault(); e.stopPropagation(); reload(); }
-      else if (!committing && repo && mod(e) && !e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); e.stopPropagation(); search.focus(); search.select(); }
-      else if (committing && mod(e) && e.key === 'Enter') { e.preventDefault(); if (!commitBtn.disabled) commit(false); }
+      else if (!committing && !file && repo && mod(e) && !e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); e.stopPropagation(); search.focus(); search.select(); }
+      else if (committing && !file && mod(e) && e.key === 'Enter') { e.preventDefault(); if (!commitBtn.disabled) commit(false); }
     });
 
     // ---------- Laden ----------
@@ -288,10 +376,10 @@
       const count = repo?.status.length || 0;
       const sideBtn = button('side', 'git.sidebar', () => { side = !side; draw(); });
       sideBtn.setAttribute('aria-pressed', String(side));
-      sideBtn.disabled = committing;
+      sideBtn.disabled = committing || Boolean(file);
       const commitTool = committing
-        ? button('back', 'git.history', () => { committing = false; draw(); }, tr('git.history'))
-        : button('commit', 'git.commit', () => { committing = true; draw(); unstaged.el.focus(); }, `${tr('git.commit')} (${count})`);
+        ? button('back', 'git.history', () => { committing = false; file = null; draw(); }, tr('git.history'))
+        : button('commit', 'git.commit', () => { committing = true; file = null; draw(); unstaged.el.focus(); }, `${tr('git.commit')} (${count})`);
       const pull = button('pull', 'git.pull', () => act({ op: 'pull' }, `${tr('git.pull')} …`), repo?.behind ? String(repo.behind) : '');
       const pushTool = button('push', 'git.push', push, repo?.ahead ? String(repo.ahead) : '');
       const fetch = button('fetch', 'git.fetch', () => act({ op: 'fetch' }, `${tr('git.fetch')} …`));
@@ -334,7 +422,7 @@
       sideBox.replaceChildren(...[
         ...section('branches', refs('head')), ...section('remotes', refs('remote')), ...section('tags', refs('tag')),
         ...section('stashes', repo.stashes.map((s) => item(s.subject, `${s.name}: ${s.subject}`, false,
-          () => { committing = false; draw(); revs.clear(); showRevision(s.hash); }, () => act({ op: 'stash_apply', name: s.name }), () => [
+          () => { committing = false; file = null; draw(); revs.clear(); showRevision(s.hash); }, () => act({ op: 'stash_apply', name: s.name }), () => [
             { label: tr('git.apply'), run: () => act({ op: 'stash_apply', name: s.name }) },
             { label: tr('git.pop'), run: () => act({ op: 'stash_pop', name: s.name }) },
             { label: tr('git.drop'), run: () => confirmed(tr('git.dropAsk', s.subject), tr('git.drop'), { op: 'stash_drop', name: s.name }) },
@@ -345,7 +433,7 @@
 
     function jump(hash) {
       if (!revs.keys.includes(hash)) { toast(tr('git.notListed')); return; }
-      if (committing) { committing = false; draw(); }
+      if (committing || file) { committing = false; file = null; draw(); }
       revs.select(hash); revs.reveal(hash);
     }
 
@@ -530,9 +618,11 @@
       drawToolbar();
       drawOperation();
       empty.hidden = Boolean(repo); empty.textContent = error ? tr(error) : tr('preview.loading');
-      sideBox.hidden = !repo || !side || committing; history.hidden = !repo || committing; commitBox.hidden = !repo || !committing;
+      sideBox.hidden = !repo || !side || committing || Boolean(file); history.hidden = !repo || committing || Boolean(file);
+      commitBox.hidden = !repo || !committing || Boolean(file); fileBox.hidden = !repo || !file;
       if (!repo) return;
       drawSide();
+      if (file) { drawFile(); showFile(); return; }
       if (committing) { drawCommit(); return; }
       drawRevisions();
       // Arbeitsverzeichnis und Index ändern sich; verschwundene Zeilen weichen dem HEAD.
@@ -549,7 +639,7 @@
         if (!attached) { attached = true; draw(); }
         reload();
       },
-      focus: () => (repo ? (committing ? unstaged.el : revs.el) : el.querySelector('button'))?.focus(),
+      focus: () => (repo ? (file ? fileRevs.el : committing ? unstaged.el : revs.el) : el.querySelector('button'))?.focus(),
       dispose() { token++; views.delete(view); el.remove(); },
       redraw() { if (attached) draw(); },
       // Nach dem Wechsel aus einem anderen Programm kann sich alles geändert haben.

@@ -1,12 +1,15 @@
 //! Git-Ansicht: ruft das installierte `git` auf und bereitet dessen Ausgabe auf.
 use crate::{msg, patch};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
 /// So viele Revisionen zeigt der Verlauf höchstens.
 const MAX_COMMITS: usize = 1000;
+/// Mehr Zeilen zeigt Blame nicht.
+const MAX_BLAME: usize = 10_000;
 /// Längere Diffs werden abgeschnitten, sonst stockt die Oberfläche.
 const MAX_DIFF: usize = 400_000;
 
@@ -75,6 +78,33 @@ pub struct Details {
     pub commit_time: i64,
     pub message: String,
     pub files: Vec<Change>,
+}
+
+/// Ein Commit im Verlauf einer Datei.
+#[derive(Serialize, Debug)]
+pub struct Revision {
+    #[serde(flatten)]
+    pub commit: Commit,
+    /// Name der Datei in diesem Commit
+    pub path: String,
+    pub from: Option<String>,
+    /// Kennbuchstabe wie bei `git status`
+    pub code: char,
+}
+
+#[derive(Serialize, Debug)]
+pub struct BlameLine {
+    pub hash: String,
+    pub author: String,
+    pub time: i64,
+    pub subject: String,
+    pub text: String,
+}
+
+#[derive(Serialize, Debug)]
+pub struct Blame {
+    pub lines: Vec<BlameLine>,
+    pub truncated: bool,
 }
 
 #[derive(Deserialize, Debug)]
@@ -339,6 +369,72 @@ pub fn details(root: &str, hash: &str) -> Result<Details, String> {
         files.push(Change { path: path.into(), from, index: code, work: ' ' });
     }
     Ok(Details { hash, parents, author, email, time, committer, commit_time, message, files })
+}
+
+/// Die Commits bis `hash`, die die Datei geändert haben, auch unter früheren Namen.
+pub fn history(root: &str, hash: &str, path: &str) -> Result<Vec<Revision>, String> {
+    check_hash(hash)?;
+    let limit = format!("--max-count={MAX_COMMITS}");
+    // U+0001 trennt die Commits; die Dateiangaben dahinter sind durch NUL getrennt.
+    let format = "--format=%x01%H%x1f%P%x1f%an%x1f%at%x1f%s";
+    let text = git(root, &["--literal-pathspecs", "log", "--follow", "-M", "-z", "--name-status", &limit, format, hash, "--", path])?;
+    // Von neu nach alt: Vor einer Umbenennung hieß die Datei anders.
+    let mut name = path.to_string();
+    Ok(text
+        .split('\u{1}')
+        .filter_map(|record| {
+            let mut fields = record.split('\0');
+            let commit = parse_log(fields.next()?).pop()?;
+            let code = fields.next().and_then(|c| c.trim_start().chars().next()).unwrap_or('M');
+            let from = matches!(code, 'R' | 'C').then(|| fields.next().map(str::to_string)).flatten();
+            let path = fields.next().filter(|p| !p.is_empty()).map_or_else(|| name.clone(), str::to_string);
+            name = from.clone().unwrap_or_else(|| path.clone());
+            Some(Revision { commit, path, from, code })
+        })
+        .collect())
+}
+
+/// Wer jede Zeile der Datei im Stand `hash` zuletzt geändert hat.
+pub fn blame(root: &str, hash: &str, path: &str) -> Result<Blame, String> {
+    check_hash(hash)?;
+    let out = output(root, &["blame", "--porcelain", "--no-textconv", hash, "--", path])?;
+    if !out.status.success() {
+        return Err(failure(&out));
+    }
+    if out.stdout.contains(&0) {
+        return Err(msg("err.git_binary", &[]));
+    }
+    Ok(parse_blame(&String::from_utf8_lossy(&out.stdout)))
+}
+
+/// Ausgabe von `git blame --porcelain`: Die Angaben zu einem Commit stehen nur bei seiner ersten Zeile.
+fn parse_blame(text: &str) -> Blame {
+    let mut known: HashMap<&str, (&str, i64, &str)> = HashMap::new();
+    let mut lines = Vec::new();
+    let mut hash = None;
+    for line in text.split_terminator('\n') {
+        let Some(current) = hash else {
+            hash = line.split(' ').next();
+            continue;
+        };
+        let entry = known.entry(current).or_default();
+        if let Some(content) = line.strip_prefix('\t') {
+            if lines.len() == MAX_BLAME {
+                return Blame { lines, truncated: true };
+            }
+            let (author, time, subject) = *entry;
+            let text = content.strip_suffix('\r').unwrap_or(content);
+            lines.push(BlameLine { hash: current.into(), author: author.into(), time, subject: subject.into(), text: text.into() });
+            hash = None;
+        } else if let Some(v) = line.strip_prefix("author ") {
+            entry.0 = v;
+        } else if let Some(v) = line.strip_prefix("author-time ") {
+            entry.1 = v.parse().unwrap_or(0);
+        } else if let Some(v) = line.strip_prefix("summary ") {
+            entry.2 = v;
+        }
+    }
+    Blame { lines, truncated: false }
 }
 
 pub fn diff(root: &str, target: &Target) -> Result<String, String> {

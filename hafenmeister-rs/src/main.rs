@@ -258,6 +258,14 @@ async fn git_details(root: String, hash: String) -> Result<git::Details, String>
     blocking(move || git::details(&root, &hash)).await
 }
 #[tauri::command]
+async fn git_history(root: String, hash: String, path: String) -> Result<Vec<git::Revision>, String> {
+    blocking(move || git::history(&root, &hash, &path)).await
+}
+#[tauri::command]
+async fn git_blame(root: String, hash: String, path: String) -> Result<git::Blame, String> {
+    blocking(move || git::blame(&root, &hash, &path)).await
+}
+#[tauri::command]
 async fn git_diff(root: String, target: git::Target) -> Result<String, String> {
     blocking(move || git::diff(&root, &target)).await
 }
@@ -405,6 +413,8 @@ fn main() {
             git_load,
             git_details,
             git_diff,
+            git_history,
+            git_blame,
             git_act,
             clipboard_write,
             state_load,

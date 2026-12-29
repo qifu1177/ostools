@@ -856,3 +856,40 @@ fn git_zeilen_in_neuen_und_geloeschten_dateien_verwerfen() {
     discard(&dir, "f", false, &["+neu"]);
     assert_eq!(tmp.read("a/f"), "a\r\nb\r\nc\r\nx\r\n");
 }
+
+#[test]
+fn git_dateiverlauf_und_blame() {
+    let tmp = Tmp::new();
+    let dir = repo(&tmp);
+    // Der Name sähe als Muster auch andere Dateien.
+    fs::write(tmp.p("a/[a] alt"), "eins\r\nzwei\r\ndrei\r\n").unwrap();
+    fs::write(tmp.p("a/a alt"), "fremd\n").unwrap();
+    stage(&dir, &["[a] alt", "a alt"]);
+    commit(&dir, "anlegen");
+    let first = git::load(&dir).unwrap().head;
+    fs::rename(tmp.p("a/[a] alt"), tmp.p("a/neu")).unwrap();
+    stage(&dir, &["[a] alt", "neu"]);
+    commit(&dir, "umbenennen");
+    fs::write(tmp.p("a/neu"), "eins\r\nZWEI\r\ndrei\r\n").unwrap();
+    stage(&dir, &["neu"]);
+    commit(&dir, "aendern");
+    let head = git::load(&dir).unwrap().head;
+
+    let list = git::history(&dir, &head, "neu").unwrap();
+    let seen: Vec<_> = list.iter().map(|r| (r.commit.subject.as_str(), r.code, r.path.as_str(), r.from.as_deref())).collect();
+    assert_eq!(seen, [("aendern", 'M', "neu", None), ("umbenennen", 'R', "neu", Some("[a] alt")), ("anlegen", 'A', "[a] alt", None)]);
+
+    let blame = git::blame(&dir, &head, "neu").unwrap();
+    let lines: Vec<_> = blame.lines.iter().map(|l| (l.text.as_str(), l.subject.as_str(), l.hash == first)).collect();
+    assert_eq!(lines, [("eins", "anlegen", true), ("ZWEI", "aendern", false), ("drei", "anlegen", true)]);
+    assert!(blame.lines.iter().all(|l| !l.author.is_empty() && l.time > 0) && !blame.truncated);
+    assert_eq!(git::blame(&dir, &first, "[a] alt").unwrap().lines.len(), 3);
+
+    assert!(git::history(&dir, "--all", "neu").unwrap_err().starts_with("err.git_name"));
+    assert!(git::blame(&dir, &head, "fehlt").unwrap_err().starts_with("err.git"));
+    fs::write(tmp.p("a/bin"), [0u8, 1, 2]).unwrap();
+    stage(&dir, &["bin"]);
+    commit(&dir, "binaer");
+    let head = git::load(&dir).unwrap().head;
+    assert!(git::blame(&dir, &head, "bin").unwrap_err().starts_with("err.git_binary"));
+}

@@ -46,6 +46,8 @@
       load: (dir) => call('git_load', { dir }),
       details: (root, hash) => call('git_details', { root, hash }),
       diff: (root, target) => call('git_diff', { root, target }),
+      history: (root, hash, path) => call('git_history', { root, hash, path }),
+      blame: (root, hash, path) => call('git_blame', { root, hash, path }),
       act: (root, action) => call('git_act', { root, action }),
     },
     preview: {
