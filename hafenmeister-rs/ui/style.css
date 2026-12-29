@@ -29,6 +29,8 @@ input:not([type=checkbox]), select { height: 30px; padding: 0 8px; border: 1px s
 input::placeholder { color: var(--ink-2); opacity: 1; }
 input[type=checkbox] { accent-color: var(--ink); margin: 0; }
 :focus-visible { outline: 2px solid var(--mark); outline-offset: 1px; }
+button > svg { display: block; width: 16px; height: 16px; margin: 0 auto; fill: none; stroke: currentColor; stroke-width: 1.7; }
+.ib { width: 34px; padding: 0; flex: none; }
 
 .titlebar { height: 44px; flex: none; display: flex; align-items: stretch; gap: 28px; padding-left: 18px; background: var(--shoal); }
 .mac .titlebar { padding-left: 88px; }
@@ -122,7 +124,7 @@ td.act button { height: 26px; color: var(--mark); }
 .where > input { flex: 1; min-width: 0; }
 .where select { max-width: 104px; }
 .actions { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 8px 7px; background: var(--shallow); }
-.actions button { padding: 0 9px; height: 27px; }
+.actions button { padding: 0; height: 27px; }
 /* Filter und Suche brechen nur gemeinsam um. */
 .actions .find { display: flex; flex: 1 1 96px; justify-content: flex-end; gap: 6px; }
 .actions input { height: 27px; min-width: 60px; width: 150px; flex: 0 1 150px; }
@@ -163,7 +165,7 @@ td.act button { height: 26px; color: var(--mark); }
 .foot { flex: none; display: flex; justify-content: space-between; gap: 12px; padding: 5px 10px; border-top: 1px solid var(--coast); color: var(--ink-2); font-size: 12.5px; white-space: nowrap; overflow: hidden; }
 .transfer { background: var(--shoal); display: flex; flex-direction: column; justify-content: center; gap: 8px; padding: 0 4px; cursor: col-resize; touch-action: none; }
 .transfer button { cursor: default; }
-.transfer button { height: 52px; padding: 0; display: grid; justify-items: center; align-content: center; gap: 1px; font-size: 12.5px; line-height: 1.2; font-weight: 620; }
+.transfer button { height: 40px; padding: 0; display: grid; justify-items: center; align-content: center; }
 .transfer .glyph { width: 24px; height: 14px; }
 .transfer .arrow { width: 26px; height: 14px; transition: transform .18s; }
 .transfer.left .arrow { transform: scaleX(-1); }
@@ -197,7 +199,6 @@ dialog .buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap
 
 /* Vorschau anstelle des rechten Fensters */
 .transfer button[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: var(--deep); }
-.transfer button[aria-pressed=true] kbd { color: inherit; }
 .preview-head { flex: none; display: flex; align-items: center; gap: 6px; padding: 7px 8px; background: var(--shallow); }
 .preview-head strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #preview > .note { padding: 6px 10px; background: var(--land); color: var(--ink); }

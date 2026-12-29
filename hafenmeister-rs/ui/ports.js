@@ -95,7 +95,7 @@
       text = `${trn(mode === 'listen' ? 'ports.used' : 'ports.entries', list.length)}${tr('ports.comma')}${trn('ports.apps', apps)}`;
     }
     n.replaceChildren(text);
-    if (picked != null) n.append(`${text ? tr('ports.sentence') : ''}${tr('ports.onlyPort', picked)}`, h('button', { onclick: () => { picked = null; paint(true); } }, tr('ports.showAll')));
+    if (picked != null) n.append(`${text ? tr('ports.sentence') : ''}${tr('ports.onlyPort', picked)}`, iconBtn('close', 'ports.showAll', () => { picked = null; paint(true); }, 'ib'));
   }
 
   function paint(force) {
@@ -105,7 +105,7 @@
     lastPaint = stamp;
     const focusKey = document.activeElement?.dataset?.key;
 
-    $('#scan-go').textContent = tr(scan?.running ? 'ports.scanStop' : 'ports.scanStart');
+    setIcon($('#scan-go'), scan?.running ? 'stop' : 'play', scan?.running ? 'ports.scanStop' : 'ports.scanStart');
     paintChart(list); note(list);
     const cols = COLS[mode];
     $('#port-table thead').replaceChildren(h('tr', {}, cols.map(([key, label, width]) => h('th', {
@@ -123,8 +123,8 @@
       if (key) { const t = key === 'state' ? tr(r.state) : r[key] || ''; return h('td', { title: t }, t); }
       if (r.pid == null) return h('td', {});
       return h('td', { class: 'act' }, h('button', {
-        disabled: Boolean(r.protected), title: r.protected ? tr(r.protected) : tr('ports.endTitle', appName(r)), 'data-key': r.key, 'aria-label': tr('ports.endOnPort', appName(r), r.port), onclick: () => end(r),
-      }, tr('ports.end')));
+        class: 'ib', disabled: Boolean(r.protected), title: r.protected ? tr(r.protected) : tr('ports.endTitle', appName(r)), 'data-key': r.key, 'aria-label': tr('ports.endOnPort', appName(r), r.port), onclick: () => end(r),
+      }, svg(ICONS.power)));
     }))));
 
     const empty = $('#port-empty');

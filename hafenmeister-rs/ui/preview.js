@@ -23,12 +23,12 @@
   let token = 0;
 
   const el = $('#preview');
-  const button = (key, run, cls = '') => h('button', { type: 'button', class: cls, 'data-i18n': key, onclick: run });
+  const button = (icon, key, run, cls = '') => iconBtn(icon, key, run, `ib ${cls}`);
   const ui = {
     name: h('strong'),
-    mode: button('preview.edit', () => { editing = !editing; render(); }),
-    discard: button('preview.discard', () => discard()),
-    save: button('preview.save', () => save().then(() => update(latest)), 'primary'),
+    mode: button('rename', 'preview.edit', () => { editing = !editing; render(); }),
+    discard: button('discard', 'preview.discard', () => discard()),
+    save: button('save', 'preview.save', () => save().then(() => update(latest)), 'primary'),
     hint: h('p', { class: 'note', role: 'status' }),
     body: h('div', { class: 'preview-body' }),
     area: h('textarea', { spellcheck: 'false', 'data-i18n-aria': 'preview.editor', oninput: () => status() }),
@@ -45,7 +45,7 @@
     ui.name.textContent = file?.name ?? tr('preview.title');
     ui.name.title = file?.path ?? '';
     ui.mode.hidden = !doc || kindOf(file.name) !== 'markdown';
-    say(ui.mode, editing ? 'preview.render' : 'preview.edit');
+    setIcon(ui.mode, editing ? 'eye' : 'rename', editing ? 'preview.render' : 'preview.edit');
     ui.save.hidden = ui.discard.hidden = !doc;
     ui.save.disabled = ui.discard.disabled = !changed || saving;
     const pinned = changed && latest?.path !== file.path;

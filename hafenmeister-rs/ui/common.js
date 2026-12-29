@@ -22,6 +22,39 @@ function svg(d, box = '0 0 16 16') {
   p.setAttribute('d', d); s.append(p); return s;
 }
 
+// Alle Symbole als Pfade im 16er-Raster.
+const ICONS = {
+  folder: 'M1.5 3.5h4.6l1.5 1.8h6.9v8h-13z', file: 'M3.5 1.5h6l3 3v10h-9zM9.5 1.5v3h3',
+  back: 'M10 3L5 8l5 5', fwd: 'M6 3l5 5-5 5', up: 'M8 13V3.5M3.8 7.5L8 3.3l4.2 4.2', reload: 'M13 8a5 5 0 1 1-1.6-3.7M13.2 1.8v3h-3',
+  search: 'M7 2.5a4.5 4.5 0 1 1 0 9a4.5 4.5 0 1 1 0-9zM10.3 10.3L14 14',
+  grid: 'M2.5 2.5h4.5v4.5H2.5zM9 2.5h4.5v4.5H9zM2.5 9h4.5v4.5H2.5zM9 9h4.5v4.5H9z',
+  newFolder: 'M1.5 3.5h4.6l1.5 1.8h6.9v8h-13zM8 7.3v4M6 9.3h4', newFile: 'M3.5 1.5h6l3 3v10h-9zM9.5 1.5v3h3M8 7v5M5.5 9.5h5',
+  rename: 'M2.5 13.5l.8-3 7.9-7.9 2.2 2.2-7.9 7.9zM9.7 4.1l2.2 2.2',
+  trash: 'M2.5 4h11M6 4V2h4v2M4 4l.7 10h6.6L12 4M6.5 6.5v5M9.5 6.5v5',
+  ports: 'M5 1.5V5M11 1.5V5M3.5 5h9v2.5a4.5 4.5 0 0 1-9 0zM8 12v2.5',
+  links: 'M2 5h11M10 2l3 3-3 3M14 11H3M6 8l-3 3 3 3',
+  scan: 'M8 1.5a6.5 6.5 0 1 0 6.5 6.5M8 4.5A3.5 3.5 0 1 0 11.5 8M8 8l5-5',
+  play: 'M5 3l8 5-8 5z', stop: 'M4 4h8v8H4z', close: 'M3.5 3.5l9 9M12.5 3.5l-9 9',
+  power: 'M8 1.5V8M4.8 3.6a6 6 0 1 0 6.4 0',
+  eye: 'M1 8s2.5-4.5 7-4.5S15 8 15 8s-2.5 4.5-7 4.5S1 8 1 8zM8 6a2 2 0 1 1 0 4a2 2 0 1 1 0-4z',
+  save: 'M2.5 2.5h9l2 2v9h-11zM5 2.5V6h5V2.5M5 13.5V9.5h6v4',
+  discard: 'M6 3L2.5 6.5 6 10M2.5 6.5H10a3.5 3.5 0 0 1 0 7H7',
+  monitor: 'M1.5 2.5h13v8.5h-13zM5.5 14h5M8 11v3',
+  sun: 'M8 5a3 3 0 1 1 0 6a3 3 0 1 1 0-6zM8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.5 1.5M11.5 11.5L13 13M13 3l-1.5 1.5M4.5 11.5L3 13',
+  moon: 'M13.5 9.5A6 6 0 0 1 6.5 2.5a6 6 0 1 0 7 7z',
+};
+// Knöpfe zeigen nur ein Symbol; der Hinweis ist zugleich ihr Name für Screenreader.
+function setIcon(button, icon, key) {
+  if (button.dataset.icon !== icon) { button.dataset.icon = icon; button.replaceChildren(svg(ICONS[icon])); }
+  button.dataset.i18nTitle = button.dataset.i18nAria = key;
+  button.title = tr(key); button.setAttribute('aria-label', tr(key));
+}
+function iconBtn(icon, key, run, cls = 'icon') {
+  const b = h('button', { type: 'button', class: cls, onclick: run }); setIcon(b, icon, key); return b;
+}
+// Feste Knöpfe aus index.html
+$$('button[data-icon]').forEach((b) => b.prepend(svg(ICONS[b.dataset.icon])));
+
 let toastTimer;
 function toast(text) {
   const t = $('#toast'); t.textContent = text; t.hidden = false;

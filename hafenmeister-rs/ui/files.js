@@ -3,12 +3,6 @@
   const api = window.api;
   const ROW = 28;
   const CELL = { w: 104, h: 96 };   // Rasterzelle; Höhe wie in style.css
-  const I = {
-    folder: 'M1.5 3.5h4.6l1.5 1.8h6.9v8h-13z', file: 'M3.5 1.5h6l3 3v10h-9zM9.5 1.5v3h3',
-    back: 'M10 3L5 8l5 5', fwd: 'M6 3l5 5-5 5', up: 'M8 13V3.5M3.8 7.5L8 3.3l4.2 4.2', reload: 'M13 8a5 5 0 1 1-1.6-3.7M13.2 1.8v3h-3',
-    search: 'M7 2.5a4.5 4.5 0 1 1 0 9a4.5 4.5 0 1 1 0-9zM10.3 10.3L14 14',
-    grid: 'M2.5 2.5h4.5v4.5H2.5zM9 2.5h4.5v4.5H9zM2.5 9h4.5v4.5H2.5zM9 9h4.5v4.5H9z',
-  };
   const mod = (e) => (api.platform === 'darwin' ? e.metaKey : e.ctrlKey);
   const COLS = ['files.name', 'files.size', 'files.modified'];
   let collator;
@@ -50,8 +44,6 @@
   }
 
   // ---------- Aufbau eines Fensters ----------
-  function iconBtn(icon, key, run) { return h('button', { class: 'icon', 'data-i18n-title': key, 'data-i18n-aria': key, onclick: run }, svg(I[icon])); }
-
   function build(p) {
     const u = p.ui;
     u.tabs = h('div', { class: 'tablist', role: 'tablist' });
@@ -67,8 +59,8 @@
     u.crumbs = h('div', { class: 'crumbs', 'data-i18n-title': 'files.crumbsHint', onclick: (e) => { if (e.target === u.crumbs) editPath(p); } });
     u.places = h('select', { 'data-i18n-aria': 'files.choosePlace', onchange: () => { const v = u.places.value; u.places.value = ''; if (v) go(p, v); u.list.focus(); } });
     u.where = h('div', { class: 'where' }, u.back, u.fwd, u.up, u.crumbs, iconBtn('reload', 'files.reload', () => load(p)), u.places);
-    u.rename = h('button', { 'data-i18n': 'files.rename', onclick: () => doRename(p) });
-    u.trash = h('button', { 'data-i18n': 'files.delete', onclick: () => doTrash(p) });
+    u.rename = iconBtn('rename', 'files.rename', () => doRename(p), 'ib');
+    u.trash = iconBtn('trash', 'files.delete', () => doTrash(p), 'ib');
     u.filter = h('input', { type: 'search', 'data-i18n-placeholder': 'files.filter', 'data-i18n-aria': 'files.filterLabel', oninput: () => { const t = tabOf(p); t.filter = u.filter.value; t.sel.clear(); runSearch(p, t); arrange(p); } });
     u.deep = iconBtn('search', 'files.search', () => toggleSearch(p));
     u.cols = ['name', 'size', 'mtime'].map((k, i) => h('button', { onclick: () => { p.sort = { key: k, dir: p.sort.key === k ? -p.sort.dir : 1 }; arrange(p); persist(); } }));
@@ -79,7 +71,7 @@
     u.head = h('div', { class: 'cols' }, u.cols);
     p.el.replaceChildren(
       h('div', { class: 'tabs' }, u.tabs, u.add, ...(addShell ? [addShell] : []), u.mode), u.where,
-      h('div', { class: 'actions' }, h('button', { 'data-i18n': 'files.newFolder', onclick: () => doMkdir(p) }), h('button', { 'data-i18n': 'files.newFile', 'data-i18n-title': 'files.newFileKey', onclick: () => doMkfile(p) }), u.rename, u.trash, h('div', { class: 'find' }, u.filter, u.deep)),
+      h('div', { class: 'actions' }, iconBtn('newFolder', 'files.newFolder', () => doMkdir(p), 'ib'), iconBtn('newFile', 'files.newFileKey', () => doMkfile(p), 'ib'), u.rename, u.trash, h('div', { class: 'find' }, u.filter, u.deep)),
       u.head, u.list, u.foot, u.shell);
     translate(p.el);
 
@@ -112,7 +104,7 @@
     const blocked = preview.isOpen() || Boolean(tabOf(other(p))?.term);
     $('#do-copy').disabled = none || blocked; $('#do-move').disabled = none || blocked;
     const to = tabOf(other(p))?.path;
-    $('#do-copy').title = tr('files.copyTo', to); $('#do-move').title = tr('files.moveTo', to);
+    $('#do-copy').title = `${tr('files.copyTo', to)} (F5)`; $('#do-move').title = `${tr('files.moveTo', to)} (F6)`;
     for (const q of panes) { if (!tabOf(q)) continue; const n = selected(q).length; q.ui.rename.disabled = n !== 1; q.ui.trash.disabled = !n; }
     if (preview.isOpen()) { const s = selected(panes[0]); preview.update(s.length === 1 && !s[0].dir ? s[0] : null); }
   }
@@ -351,7 +343,7 @@
         class: `row${x.dir ? ' dir' : ''}${sel ? ' sel' : ''}${i === t.cur ? ' cur' : ''}${x.locked ? ' locked' : ''}${clip?.mode === 'move' && clip.paths.includes(x.path) ? ' cut' : ''}`,
         role: 'option', 'aria-selected': String(sel), 'data-i': String(i), draggable: 'true', title: searching(t) ? x.path : x.name,
         style: { top: `${Math.floor(i / per) * high}px`, ...(p.grid && { left: `${(i % per) * 100 / per}%`, width: `${100 / per}%` }) },
-      }, h('div', { class: 'name' }, svg(x.dir ? I.folder : I.file), h('span', {}, x.name + (x.link ? tr('files.link') : ''))),
+      }, h('div', { class: 'name' }, svg(x.dir ? ICONS.folder : ICONS.file), h('span', {}, x.name + (x.link ? tr('files.link') : ''))),
       h('div', { class: 'size' }, x.dir || x.locked ? '' : size(x.size)), h('div', { class: 'date' }, x.mtime ? dateFmt.format(x.mtime) : ''));
       if (x.dir) dropZone(el, () => x.path);
       out.push(el);
@@ -480,7 +472,7 @@
       }
       const id = crypto.randomUUID();
       const label = h('span', {}, tr(copy ? 'files.copyingTo' : 'files.movingTo', things(paths.length), dest)); const bar = h('progress', { max: '1' });
-      const job = h('div', { class: 'job' }, label, bar, h('button', { 'data-i18n': 'dialog.cancel', onclick: () => api.cancel(id) }, tr('dialog.cancel')));
+      const job = h('div', { class: 'job' }, label, bar, iconBtn('close', 'dialog.cancel', () => api.cancel(id), 'ib'));
       const later = setTimeout(() => $('#jobs').append(job), 250); // kurze Aufträge blitzen nicht auf
       running.set(id, (u) => { if (u.total) bar.value = Math.min(1, u.done / u.total); label.textContent = `${tr(copy ? 'files.copy' : 'files.move')}: ${u.current}${u.total ? `, ${tr('files.progress', size(u.done), size(u.total))}` : ''}`; });
       let r;

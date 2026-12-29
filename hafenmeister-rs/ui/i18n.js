@@ -270,6 +270,7 @@ const TEXTS = {
   'io.name_long': ['der Name ist zu lang', 'the name is too long', '名称过长'],
   'io.not_empty': ['der Ordner ist nicht leer', 'the folder is not empty', '文件夹非空'],
   'preview.title': ['Vorschau', 'Preview', '预览'],
+  'preview.titleKey': ['Vorschau (F3)', 'Preview (F3)', '预览 (F3)'],
   'preview.none': ['Wähle links eine einzelne Datei.', 'Select a single file on the left.', '请在左侧选择一个文件。'],
   'preview.loading': ['Wird geladen …', 'Loading …', '正在加载 …'],
   'preview.edit': ['Bearbeiten', 'Edit', '编辑'],

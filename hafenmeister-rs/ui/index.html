@@ -11,8 +11,8 @@
 <header class="titlebar" data-tauri-drag-region>
   <strong class="brand" data-tauri-drag-region>Hafenmeister</strong>
   <nav class="views" aria-label="Bereiche" data-i18n-aria="nav.areas">
-    <button id="nav-ports" aria-current="page" data-i18n="nav.ports">Ports</button>
-    <button id="nav-files" data-i18n="nav.files">Dateien</button>
+    <button id="nav-ports" aria-current="page" data-icon="ports" data-i18n-title="nav.ports" data-i18n-aria="nav.ports"></button>
+    <button id="nav-files" data-icon="folder" data-i18n-title="nav.files" data-i18n-aria="nav.files"></button>
     <button id="nav-settings" title="Einstellungen" aria-label="Einstellungen" data-i18n-title="nav.settings" data-i18n-aria="nav.settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
   </nav>
 </header>
@@ -25,14 +25,14 @@
 
   <div class="toolbar">
     <div class="segment" id="port-mode" role="group" aria-label="Ansicht" data-i18n-aria="ports.view">
-      <button data-mode="listen" aria-pressed="true" data-i18n="ports.modeListen">Belegte Ports</button>
-      <button data-mode="all" aria-pressed="false" data-i18n="ports.modeAll">Alle Verbindungen</button>
-      <button data-mode="scan" aria-pressed="false" data-i18n="ports.modeScan">Ports scannen</button>
+      <button data-mode="listen" aria-pressed="true" class="ib" data-icon="ports" data-i18n-title="ports.modeListen" data-i18n-aria="ports.modeListen"></button>
+      <button data-mode="all" aria-pressed="false" class="ib" data-icon="links" data-i18n-title="ports.modeAll" data-i18n-aria="ports.modeAll"></button>
+      <button data-mode="scan" aria-pressed="false" class="ib" data-icon="scan" data-i18n-title="ports.modeScan" data-i18n-aria="ports.modeScan"></button>
     </div>
     <div class="tools" id="list-tools">
       <input id="port-search" type="search" data-i18n-placeholder="ports.search" data-i18n-aria="ports.search">
       <label class="check"><input type="checkbox" id="port-auto" checked> <span data-i18n="ports.auto"></span></label>
-      <button id="port-reload" data-i18n="ports.reload">Aktualisieren</button>
+      <button id="port-reload" class="ib" data-icon="reload" data-i18n-title="ports.reload" data-i18n-aria="ports.reload"></button>
     </div>
     <form class="tools" id="scan-tools" hidden>
       <label><span data-i18n="ports.host"></span> <input id="scan-host" value="localhost" spellcheck="false"></label>
@@ -41,7 +41,7 @@
         <option value="1-10000">1–10000</option><option value="1-65535" data-i18n="ports.rangeAll">Alle (1–65535)</option><option value="custom" data-i18n="ports.rangeCustom">Eigener Bereich</option>
       </select></label>
       <span id="scan-custom" hidden><input id="scan-from" type="number" min="1" max="65535" value="3000" data-i18n-aria="ports.from"> <span data-i18n="ports.to"></span> <input id="scan-to" type="number" min="1" max="65535" value="9000" data-i18n-aria="ports.toPort"></span>
-      <button id="scan-go" class="primary" data-i18n="ports.scanStart">Scan starten</button>
+      <button id="scan-go" class="primary ib" data-icon="play" data-i18n-title="ports.scanStart" data-i18n-aria="ports.scanStart"></button>
     </form>
   </div>
   <p id="port-note" class="note" role="status"></p>
@@ -52,10 +52,10 @@
   <div class="panes">
     <section class="pane" data-pane="0" data-i18n-aria="files.left"></section>
     <div class="transfer" role="group" data-i18n-aria="files.transferGroup">
-      <button id="do-copy"><svg class="arrow" viewBox="0 0 24 14" aria-hidden="true"><path d="M1 7h21M16 1l6 6-6 6"/></svg><span data-i18n="files.copy">Kopieren</span><kbd>F5</kbd></button>
-      <button id="do-move"><svg class="arrow" viewBox="0 0 24 14" aria-hidden="true"><path d="M1 7h21M16 1l6 6-6 6"/></svg><span data-i18n="files.move">Verschieben</span><kbd>F6</kbd></button>
-      <button id="do-term" data-i18n-title="term.new"><svg class="glyph" viewBox="0 0 24 14" aria-hidden="true"><path d="M4 2l5 5-5 5M12 12h8"/></svg><span data-i18n="term.title">Terminal</span></button>
-      <button id="do-preview" aria-pressed="false"><span data-i18n="preview.title">Vorschau</span><kbd>F3</kbd></button>
+      <button id="do-copy" data-i18n-aria="files.copy"><svg class="arrow" viewBox="0 0 24 14" aria-hidden="true"><path d="M1 7h8M5 3v8M12 7h11M18 2l5 5-5 5"/></svg></button>
+      <button id="do-move" data-i18n-aria="files.move"><svg class="arrow" viewBox="0 0 24 14" aria-hidden="true"><path d="M1 7h21M16 1l6 6-6 6"/></svg></button>
+      <button id="do-term" data-i18n-title="term.new" data-i18n-aria="term.new"><svg class="glyph" viewBox="0 0 24 14" aria-hidden="true"><path d="M4 2l5 5-5 5M12 12h8"/></svg></button>
+      <button id="do-preview" aria-pressed="false" data-icon="eye" data-i18n-title="preview.titleKey" data-i18n-aria="preview.title"></button>
     </div>
     <section class="pane" data-pane="1" data-i18n-aria="files.right"></section>
     <section class="pane" id="preview" data-i18n-aria="preview.title" hidden></section>
@@ -76,9 +76,9 @@
     </label>
     <div class="setting"><span id="theme-label" data-i18n="settings.theme">Farbschema</span>
       <div class="segment" id="set-theme" role="group" aria-labelledby="theme-label">
-        <button data-choice="system" data-i18n="settings.system">Wie System</button>
-        <button data-choice="light" data-i18n="settings.light">Hell</button>
-        <button data-choice="dark" data-i18n="settings.dark">Dunkel</button>
+        <button data-choice="system" class="ib" data-icon="monitor" data-i18n-title="settings.system" data-i18n-aria="settings.system"></button>
+        <button data-choice="light" class="ib" data-icon="sun" data-i18n-title="settings.light" data-i18n-aria="settings.light"></button>
+        <button data-choice="dark" class="ib" data-icon="moon" data-i18n-title="settings.dark" data-i18n-aria="settings.dark"></button>
       </div>
     </div>
   </div>
