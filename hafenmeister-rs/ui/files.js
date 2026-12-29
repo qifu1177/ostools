@@ -281,6 +281,22 @@
   }
 
   // ---------- Anzeigen ----------
+  // Wie die Suche in files.rs: ohne * und ? reicht ein Teil des Namens, mit ihnen gilt das Muster für den ganzen Namen.
+  function matcher(q) {
+    if (!/[*?]/.test(q)) return (name) => name.includes(q);
+    const pattern = [...q];
+    return (name) => {
+      const chars = [...name];
+      let p = 0; let n = 0; let star = null; // Stelle nach dem letzten * und wie weit es bisher reicht
+      while (n < chars.length) {
+        if (pattern[p] === '*') star = { after: ++p, end: n };
+        else if (pattern[p] === '?' || pattern[p] === chars[n]) { p++; n++; }
+        else if (star) { p = star.after; n = ++star.end; }
+        else return false;
+      }
+      return pattern.slice(p).every((c) => c === '*');
+    };
+  }
   function show(p) {
     const t = tabOf(p); const u = p.ui; const d = t.data;
     drawTabs(p);
@@ -304,7 +320,8 @@
     const t = tabOf(p); if (t.term) return;
     const { key, dir } = p.sort; const q = t.filter.trim().toLowerCase();
     // Suchtreffer hat das Backend schon gefiltert.
-    const found = searching(t) ? t.hits?.entries || [] : (t.data?.entries || []).filter((x) => (showHidden || !x.hidden) && (!q || x.name.toLowerCase().includes(q)));
+    const match = matcher(q);
+    const found = searching(t) ? t.hits?.entries || [] : (t.data?.entries || []).filter((x) => (showHidden || !x.hidden) && (!q || match(x.name.toLowerCase())));
     p.view = found
       .sort((a, b) => (b.dir - a.dir) || (key === 'name' ? 0 : a[key] - b[key]) * dir || collator.compare(a.name, b.name) * (key === 'name' ? dir : 1));
     const names = new Set(p.view.map((x) => x.name));

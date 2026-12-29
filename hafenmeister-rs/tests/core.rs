@@ -370,6 +370,27 @@ fn suche_findet_dateien_und_ordner_in_unterordnern() {
 }
 
 #[test]
+fn suche_versteht_platzhalter() {
+    let tmp = Tmp::new();
+    fs::create_dir_all(tmp.p("a/sub.txt.d")).unwrap();
+    for f in ["a/eins.TXT", "a/sub.txt.d/zwei.txt", "a/drei.txt.bak", "a/bild1.png", "a/bild12.png", "a/übel.md"] {
+        fs::write(tmp.p(f), "").unwrap();
+    }
+    let names = |query: &str| {
+        let r = files::search(&tmp.s("a"), query, false, &AtomicBool::new(false)).unwrap();
+        let mut n: Vec<String> = r.entries.into_iter().map(|e| e.name.replace('\\', "/")).collect();
+        n.sort();
+        n
+    };
+    assert_eq!(names("*.txt"), ["eins.TXT", "sub.txt.d/zwei.txt"]);
+    assert_eq!(names("bild?.png"), ["bild1.png"]);
+    assert_eq!(names("b*1*.PNG"), ["bild1.png", "bild12.png"]);
+    assert_eq!(names("?bel.*"), ["übel.md"]);
+    assert_eq!(names("drei*"), ["drei.txt.bak"]);
+    assert!(names("eins?.txt").is_empty());
+}
+
+#[test]
 fn suche_begrenzt_die_treffer() {
     let tmp = Tmp::new();
     for i in 0..=files::SEARCH_LIMIT {

@@ -53,8 +53,10 @@ nach einem Neustart erhalten. Im Raster bewegen die Pfeiltasten die Auswahl in a
 
 ## Suche
 
-Das Feld „Filtern“ wirkt auf den geöffneten Ordner. Mit dem Lupen-Knopf daneben (oder Strg+Umschalt+F) sucht es
-Dateien und Ordner nach Namen auch in allen Unterordnern. Gezeigt werden höchstens 1000 Treffer mit ihrem Pfad ab
+Das Feld „Filtern“ wirkt auf den geöffneten Ordner und versteht dieselben Platzhalter wie die Suche. Mit dem Lupen-Knopf daneben (oder Strg+Umschalt+F) sucht es
+Dateien und Ordner nach Namen auch in allen Unterordnern. Ein Teil des Namens genügt. Mit Platzhaltern muss das
+Muster auf den ganzen Namen passen: `*` steht für beliebig viele Zeichen, `?` für genau eines (`*.txt`, `bild?.png`).
+Gezeigt werden höchstens 1000 Treffer mit ihrem Pfad ab
 dem geöffneten Ordner; verknüpften Ordnern folgt die Suche nicht. „Im Ordner zeigen“ im Kontextmenü springt zum
 Fundort, Esc im Suchfeld beendet die Suche.
 

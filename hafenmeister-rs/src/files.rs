@@ -187,12 +187,37 @@ pub struct Matches {
     pub truncated: bool,
 }
 
+/// * steht für beliebig viele Zeichen, ? für genau eines. Das Muster gilt für den ganzen Namen.
+fn wildcard(pattern: &[char], name: &[char]) -> bool {
+    let (mut p, mut n) = (0, 0);
+    // Stelle nach dem letzten * und wie weit es bisher reicht
+    let mut star = None;
+    while n < name.len() {
+        if pattern.get(p) == Some(&'*') {
+            p += 1;
+            star = Some((p, n));
+        } else if pattern.get(p).is_some_and(|&c| c == '?' || c == name[n]) {
+            p += 1;
+            n += 1;
+        } else if let Some((after, end)) = star {
+            p = after;
+            n = end + 1;
+            star = Some((after, n));
+        } else {
+            return false;
+        }
+    }
+    pattern[p..].iter().all(|&c| c == '*')
+}
+
 /// Sucht Dateien und Ordner, deren Name query enthält (ohne Groß-/Kleinschreibung), samt Unterordnern.
+/// Mit * oder ? ist query ein Muster für den ganzen Namen.
 /// Der Name eines Treffers ist sein Pfad ab dem Startordner. Verknüpften Ordnern wird nicht gefolgt.
 pub fn search(input: &str, query: &str, hidden: bool, cancel: &AtomicBool) -> Result<Matches, String> {
     let root = normalize(input)?;
     let fail = |e: io::Error| msg("err.open_dir", &[&root.display().to_string(), &explain(&e)]);
     let needle = query.trim().to_lowercase();
+    let pattern: Option<Vec<char>> = needle.contains(['*', '?']).then(|| needle.chars().collect());
     let mut out = Matches { entries: Vec::new(), truncated: false };
     if needle.is_empty() {
         return Ok(out);
@@ -211,7 +236,12 @@ pub fn search(input: &str, query: &str, hidden: bool, cancel: &AtomicBool) -> Re
             if !hidden && name.starts_with('.') {
                 continue;
             }
-            if name.to_lowercase().contains(&needle) {
+            let lower = name.to_lowercase();
+            let hit = match &pattern {
+                Some(p) => wildcard(p, &lower.chars().collect::<Vec<_>>()),
+                None => lower.contains(&needle),
+            };
+            if hit {
                 if out.entries.len() == SEARCH_LIMIT {
                     out.truncated = true;
                     return Ok(out);
