@@ -96,7 +96,9 @@ Repository, in dem der Ordner des linken Fensters liegt. Aufbau und Bedienung fo
   verwirft nicht committete Änderungen unwiderruflich.
 - Dateiverlauf und Blame über das Kontextmenü einer Datei (Doppelklick oder Enter in der Liste unter dem Verlauf öffnet
   den Dateiverlauf). Der Verlauf folgt Umbenennungen und zeigt je Commit den Diff; ein Klick auf die Commit-ID im Blame
-  springt zu diesem Commit. Esc führt zurück. Höchstens 1000 Commits bzw. 10 000 Zeilen.
+  springt zu diesem Commit. Esc führt zurück. Hat die Datei
+  offene Änderungen, steht oben der Eintrag „Nicht committet“ mit Diff gegen HEAD und Blame des Arbeitsstands
+  (unversionierte Dateien erst nach dem Vormerken). Höchstens 1000 Commits bzw. 10 000 Zeilen.
 
 F5 liest neu; das geschieht auch beim Zurückwechseln zum Tab oder zur App. Git fragt nicht nach Passwörtern:
 Für Gegenstellen braucht es einen SSH-Schlüssel oder einen Credential Helper. Interaktives Rebase bleibt dem

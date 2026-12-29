@@ -379,6 +379,8 @@ const TEXTS = {
   'git.fileBack': ['Zurück (Esc)', 'Back (Esc)', '返回 (Esc)'],
   'git.fileNone': ['Zu dieser Datei gibt es noch keine Commits.', 'There are no commits for this file yet.', '该文件还没有提交记录。'],
   'git.blameDeleted': ['In diesem Commit wurde die Datei gelöscht.', 'The file was deleted in this commit.', '该文件在此提交中被删除。'],
+  'git.uncommitted': ['Nicht committet', 'Not committed', '未提交'],
+  'git.blameGone': ['Die Datei ist im Arbeitsverzeichnis gelöscht.', 'The file is deleted in the working directory.', '该文件在工作区中已被删除。'],
   'err.git_binary': ['Binärdateien haben kein Blame.', 'Binary files have no blame.', '二进制文件无法追溯。'],
   'git.failed': ['Git-Befehl fehlgeschlagen', 'Git command failed', 'Git 命令失败'],
   'err.git': ['Git meldet: {0}', 'Git says: {0}', 'Git 返回：{0}'],

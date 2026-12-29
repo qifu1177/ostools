@@ -116,6 +116,8 @@ pub enum Target {
     Index { path: String, from: Option<String> },
     /// Noch nicht vorgemerkte Änderung
     Work { path: String, untracked: bool },
+    /// Alles noch nicht Committete einer Datei, ob vorgemerkt oder nicht
+    Head { path: String, from: Option<String> },
 }
 
 /// Was `git reset` außer dem Zweig mitnimmt: nichts, den Index oder auch das Arbeitsverzeichnis.
@@ -394,10 +396,16 @@ pub fn history(root: &str, hash: &str, path: &str) -> Result<Vec<Revision>, Stri
         .collect())
 }
 
-/// Wer jede Zeile der Datei im Stand `hash` zuletzt geändert hat.
+/// Wer jede Zeile der Datei im Stand `hash` zuletzt geändert hat. `work` meint den Stand im Arbeitsverzeichnis;
+/// noch nicht committete Zeilen bekommen dort eine Commit-ID aus lauter Nullen.
 pub fn blame(root: &str, hash: &str, path: &str) -> Result<Blame, String> {
-    check_hash(hash)?;
-    let out = output(root, &["blame", "--porcelain", "--no-textconv", hash, "--", path])?;
+    let mut args = vec!["blame", "--porcelain", "--no-textconv"];
+    if hash != "work" {
+        check_hash(hash)?;
+        args.push(hash);
+    }
+    args.extend(["--", path]);
+    let out = output(root, &args)?;
     if !out.status.success() {
         return Err(failure(&out));
     }
@@ -460,6 +468,10 @@ fn diff_bytes(root: &str, target: &Target) -> Result<Vec<u8>, String> {
         }
         Target::Index { path, from } => {
             args.push("--cached");
+            (path, from.as_ref())
+        }
+        Target::Head { path, from } => {
+            args.push("HEAD");
             (path, from.as_ref())
         }
         Target::Work { path, untracked } => {

@@ -196,10 +196,18 @@
     // Stand, ab dem der Verlauf einer Datei aus der Liste gelesen wird, und ihr Name in diesem Stand.
     function fileStart(list, path) {
       if (list === changed && selected !== 'work' && selected !== 'index') return { hash: selected, path };
-      // Neue Dateien haben noch keinen Verlauf; umbenannte kennt HEAD nur unter dem alten Namen.
+      // Unversionierte Dateien kann git nicht blamen; umbenannte kennt HEAD nur unter dem alten Namen.
       const s = repo.status.find((c) => c.path === path);
-      return !repo.head || !s || '?A'.includes(s.index) ? null : { hash: repo.head, path: s.from || path };
+      return !repo.head || !s || s.index === '?' ? null : { hash: repo.head, path: s.from || path };
     }
+    // Eintrag für den noch nicht committeten Stand; nur, wenn der Verlauf bei HEAD beginnt.
+    function pending(start) {
+      const s = start.hash === repo.head && repo.status.find((c) => c.index !== '?' && (c.from || c.path) === start.path);
+      if (!s) return null;
+      const code = conflicted(s) ? 'U' : [s.index, s.work].includes('D') ? 'D' : s.from ? 'R' : [s.index, s.work].includes('A') ? 'A' : 'M';
+      return { hash: 'work', path: s.path, from: s.from, code };
+    }
+    const revisionsOf = (f) => [pending(f.start), ...f.list].filter(Boolean);
     async function openFile(list, path, mode) {
       const start = fileStart(list, path);
       if (!start) { toast(tr('git.fileNone')); return; }
@@ -207,45 +215,58 @@
       let revisions;
       try { revisions = await api.git.history(repo.root, start.hash, start.path); } catch (e) { showError(tr('git.failed'), e); return; }
       if (mine !== fileToken) return;
-      if (!revisions.length) { toast(tr('git.fileNone')); return; }
-      file = { path: start.path, list: revisions, tab: mode };
+      const next = { start, list: revisions, tab: mode };
+      if (!revisionsOf(next).length) { toast(tr('git.fileNone')); return; }
+      file = next;
       fileRevs.clear(); draw();
-      fileRevs.select(revisions[0].hash); fileRevs.el.scrollTop = 0; fileRevs.el.focus();
+      fileRevs.select(fileRevs.keys[0]); fileRevs.el.scrollTop = 0; fileRevs.el.focus();
     }
     function closeFile() { fileToken++; file = null; draw(); view.focus(); }
     function drawFile() {
-      fileName.textContent = fileName.title = file.path;
-      fileRevs.fill(file.list.map((r) => h('div', { class: 'git-rev', role: 'option', 'data-key': r.hash, title: r.from ? `${r.subject}\n${r.from} → ${r.path}` : r.subject },
-        h('b', { class: `code c${r.code}` }, r.code), h('span', { class: 'subject' }, r.subject),
-        h('span', { class: 'author' }, r.author), h('span', { class: 'date' }, date(r.time)), h('span', { class: 'id' }, r.hash.slice(0, 8)))));
+      fileName.textContent = fileName.title = file.start.path;
+      fileRevs.fill(revisionsOf(file).map((r) => {
+        const work = r.hash === 'work';
+        const subject = work ? tr('git.uncommitted') : r.subject;
+        return h('div', { class: `git-rev${work ? ' artificial' : ''}`, role: 'option', 'data-key': r.hash, title: r.from ? `${subject}\n${r.from} → ${r.path}` : subject },
+          h('b', { class: `code c${r.code}` }, r.code), h('span', { class: 'subject' }, subject),
+          h('span', { class: 'author' }, r.author || ''), h('span', { class: 'date' }, work ? '' : date(r.time)), h('span', { class: 'id' }, work ? '' : r.hash.slice(0, 8)));
+      }));
+      // Nach einem Commit verschwindet der Eintrag „Nicht committet“.
+      if (!fileRevs.cur) fileRevs.select(fileRevs.keys[0]);
     }
     function showFile() {
-      const rev = file?.list.find((r) => r.hash === fileRevs.cur);
+      const rev = file && revisionsOf(file).find((r) => r.hash === fileRevs.cur);
       if (!rev) return;
       fileTabs.replaceChildren(...['diff', 'blame'].map((id) => h('button', { role: 'tab', 'aria-selected': String(file.tab === id), onclick: () => { file.tab = id; showFile(); } },
         tr(id === 'diff' ? 'git.tabDiff' : 'git.blame'))));
       fileDiff.hidden = file.tab !== 'diff'; blameBox.hidden = file.tab !== 'blame';
-      if (file.tab === 'diff') loadDiff(fileDiff, { kind: 'commit', hash: rev.hash, path: rev.path, from: rev.from });
+      if (file.tab === 'diff') loadDiff(fileDiff, rev.hash === 'work' ? { kind: 'head', path: rev.path, from: rev.from } : { kind: 'commit', hash: rev.hash, path: rev.path, from: rev.from });
       else showBlame(rev);
     }
     async function showBlame(rev) {
       const mine = ++blameToken;
       const note = (text) => h('div', { class: 'meta' }, text);
       const key = `${locale()} ${rev.hash} ${rev.path}`;
-      if (blameBox.dataset.key === key) return;
-      blameBox.dataset.key = ''; blameBox.replaceChildren();
-      if (rev.code === 'D') { blameBox.replaceChildren(note(tr('git.blameDeleted'))); return; }
+      const same = blameBox.dataset.key === key;
+      // Das Arbeitsverzeichnis kann sich jederzeit ändern und wird deshalb immer neu gelesen.
+      if (same && rev.hash !== 'work') return;
+      const top = same ? blameBox.scrollTop : 0;
+      if (!same) { blameBox.dataset.key = ''; blameBox.replaceChildren(); }
+      if (rev.code === 'D') { blameBox.replaceChildren(note(tr(rev.hash === 'work' ? 'git.blameGone' : 'git.blameDeleted'))); return; }
       let data;
       try { data = await api.git.blame(repo.root, rev.hash, rev.path); } catch (e) { if (mine === blameToken) blameBox.replaceChildren(note(tr(e.message))); return; }
       if (mine !== blameToken) return;
       // Die Angaben zum Commit stehen nur über der ersten Zeile eines Blocks.
       blameBox.replaceChildren(...data.lines.map((l, i) => {
         const first = l.hash !== data.lines[i - 1]?.hash;
+        // Nur aus Nullen besteht die ID noch nicht committeter Zeilen.
+        const work = /^0+$/.test(l.hash);
+        const label = work ? tr('git.uncommitted') : `${l.hash.slice(0, 8)} ${l.author}`;
         return h('div', { class: first ? 'first' : '' },
-          h('span', { class: 'who', 'data-hash': l.hash, title: `${l.hash.slice(0, 8)} ${l.author}, ${date(l.time)}\n${l.subject}` }, first ? `${l.hash.slice(0, 8)} ${l.author}` : ''),
+          h('span', { class: 'who', 'data-hash': work ? 'work' : l.hash, title: work ? label : `${label}, ${date(l.time)}\n${l.subject}` }, first ? label : ''),
           h('span', { class: 'no' }, String(i + 1)), l.text);
       }), ...(data.truncated ? [note('…')] : []));
-      blameBox.dataset.key = key; blameBox.scrollTop = 0;
+      blameBox.dataset.key = key; blameBox.scrollTop = top;
     }
     // Kontextmenü der Dateilisten
     for (const list of [changed, unstaged, staged]) {
@@ -531,7 +552,7 @@
       try { text = await api.git.diff(repo.root, target); } catch (e) { text = tr(e.message); }
       if (mine !== diffToken) return;
       // Nach dem Vormerken einzelner Zeilen soll derselbe Diff nicht nach oben springen.
-      const key = JSON.stringify(target); const top = box === commitDiff && box.dataset.key === key ? box.scrollTop : 0;
+      const key = JSON.stringify(target); const top = (box === commitDiff || target.kind === 'head') && box.dataset.key === key ? box.scrollTop : 0;
       box.replaceChildren(...(text ? diffView(text) : [h('div', { class: 'meta' }, tr('git.noDiff'))]));
       box.dataset.key = key; box.scrollTop = top;
       // Kombinierte Diffs bei Konflikten („@@@“) lassen sich nicht zeilenweise vormerken.
@@ -614,6 +635,7 @@
     }
 
     function draw() {
+      if (repo && file && !revisionsOf(file).length) file = null;
       translate(el);
       drawToolbar();
       drawOperation();

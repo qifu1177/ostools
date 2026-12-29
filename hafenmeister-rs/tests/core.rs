@@ -893,3 +893,32 @@ fn git_dateiverlauf_und_blame() {
     let head = git::load(&dir).unwrap().head;
     assert!(git::blame(&dir, &head, "bin").unwrap_err().starts_with("err.git_binary"));
 }
+
+#[test]
+fn git_blame_nicht_committet() {
+    let tmp = Tmp::new();
+    let dir = repo(&tmp);
+    fs::write(tmp.p("a/alt"), "eins\nzwei\ndrei\n").unwrap();
+    stage(&dir, &["alt"]);
+    commit(&dir, "anlegen");
+    let head = git::load(&dir).unwrap().head;
+    let zero = |hash: &str| hash.bytes().all(|b| b == b'0');
+    let seen = |path: &str| -> Vec<(String, bool)> { git::blame(&dir, "work", path).unwrap().lines.into_iter().map(|l| (l.text, zero(&l.hash))).collect() };
+    let lines = |list: &[(&str, bool)]| -> Vec<(String, bool)> { list.iter().map(|(t, z)| (t.to_string(), *z)).collect() };
+
+    // Vorgemerkte und nicht vorgemerkte Änderungen zählen beide, auch nach einer Umbenennung.
+    fs::rename(tmp.p("a/alt"), tmp.p("a/neu")).unwrap();
+    fs::write(tmp.p("a/neu"), "eins\nZWEI\ndrei\n").unwrap();
+    stage(&dir, &["alt", "neu"]);
+    fs::write(tmp.p("a/neu"), "eins\nZWEI\ndrei\nvier\n").unwrap();
+    assert_eq!(seen("neu"), lines(&[("eins", false), ("ZWEI", true), ("drei", false), ("vier", true)]));
+    let diff = git::diff(&dir, &git::Target::Head { path: "neu".into(), from: Some("alt".into()) }).unwrap();
+    assert!(diff.contains("rename from alt") && diff.contains("\n+ZWEI\n") && diff.contains("\n+vier\n"), "{diff}");
+
+    // Neue Dateien lassen sich erst blamen, wenn sie vorgemerkt sind.
+    fs::write(tmp.p("a/frisch"), "x\n").unwrap();
+    assert!(git::blame(&dir, "work", "frisch").unwrap_err().starts_with("err.git"));
+    stage(&dir, &["frisch"]);
+    assert_eq!(seen("frisch"), lines(&[("x", true)]));
+    assert!(git::history(&dir, &head, "frisch").unwrap().is_empty());
+}
