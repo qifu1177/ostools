@@ -78,6 +78,11 @@ async fn files_list(path: String) -> Result<files::Listing, String> {
     blocking(move || files::list(&path)).await
 }
 
+#[tauri::command]
+async fn files_search(jobs: State<'_, Jobs>, id: String, path: String, query: String, hidden: bool) -> Result<files::Matches, String> {
+    job(jobs, id, move |cancel| files::search(&path, &query, hidden, cancel)).await
+}
+
 #[derive(Serialize)]
 struct Places {
     folders: Vec<files::Place>,
@@ -357,6 +362,7 @@ fn main() {
             ports_scan,
             job_cancel,
             files_list,
+            files_search,
             files_places,
             files_mkdir,
             files_rename,

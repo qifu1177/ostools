@@ -46,9 +46,17 @@ nach einem Neustart erhalten. Im Raster bewegen die Pfeiltasten die Auswahl in a
 | Strg+T / Strg+W / Strg+Tab | Tab öffnen / schließen / wechseln |
 | Tab | Anderes Fenster |
 | Strg+L / Strg+F | Pfad eingeben / filtern |
+| Strg+Umschalt+F | In Unterordnern suchen |
 | Strg+C, X, V | Kopieren, Ausschneiden, Einfügen (innerhalb der App) |
 | Strg+H | Punktdateien zeigen oder ausblenden |
 | Beim Ablegen Strg / Umschalt | Direkt kopieren / verschieben, ohne Rückfrage |
+
+## Suche
+
+Das Feld „Filtern“ wirkt auf den geöffneten Ordner. Mit dem Lupen-Knopf daneben (oder Strg+Umschalt+F) sucht es
+Dateien und Ordner nach Namen auch in allen Unterordnern. Gezeigt werden höchstens 1000 Treffer mit ihrem Pfad ab
+dem geöffneten Ordner; verknüpften Ordnern folgt die Suche nicht. „Im Ordner zeigen“ im Kontextmenü springt zum
+Fundort, Esc im Suchfeld beendet die Suche.
 
 ## Terminal
 

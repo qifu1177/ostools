@@ -347,3 +347,43 @@ fn terminal_lehnt_fehlenden_ordner_ab() {
     assert!(term::Session::open(&tmp.s("fehlt"), 80, 24, |_| {}, || {}).is_err());
     assert!(term::Session::open(".", 80, 24, |_| {}, || {}).is_err());
 }
+
+#[test]
+fn suche_findet_dateien_und_ordner_in_unterordnern() {
+    let tmp = Tmp::new();
+    fs::create_dir_all(tmp.p("a/Bericht/tief")).unwrap();
+    fs::create_dir_all(tmp.p("a/.geheim")).unwrap();
+    fs::write(tmp.p("a/Bericht/tief/bericht.txt"), "x").unwrap();
+    fs::write(tmp.p("a/.geheim/bericht.log"), "x").unwrap();
+    fs::write(tmp.p("a/anderes.txt"), "x").unwrap();
+    let find = |query: &str, hidden| files::search(&tmp.s("a"), query, hidden, &AtomicBool::new(false)).unwrap();
+    let names = |query: &str, hidden| {
+        let mut n: Vec<String> = find(query, hidden).entries.into_iter().map(|e| e.name.replace('\\', "/")).collect();
+        n.sort();
+        n
+    };
+    assert_eq!(names("BERICHT", false), ["Bericht", "Bericht/tief/bericht.txt"]);
+    assert_eq!(names("bericht", true), [".geheim/bericht.log", "Bericht", "Bericht/tief/bericht.txt"]);
+    assert!(names("  ", true).is_empty());
+    assert!(files::search(&tmp.s("a"), "bericht", true, &AtomicBool::new(true)).unwrap().entries.is_empty());
+    assert!(files::search(&tmp.s("fehlt"), "x", true, &AtomicBool::new(false)).is_err());
+}
+
+#[test]
+fn suche_begrenzt_die_treffer() {
+    let tmp = Tmp::new();
+    for i in 0..=files::SEARCH_LIMIT {
+        fs::write(tmp.p(&format!("a/treffer{i}")), "").unwrap();
+    }
+    let r = files::search(&tmp.s("a"), "treffer", false, &AtomicBool::new(false)).unwrap();
+    assert_eq!((r.entries.len(), r.truncated), (files::SEARCH_LIMIT, true));
+}
+
+#[cfg(unix)]
+#[test]
+fn suche_folgt_keinen_verknuepften_ordnern() {
+    let tmp = Tmp::new();
+    std::os::unix::fs::symlink(tmp.p("a"), tmp.p("a/schleife")).unwrap();
+    let r = files::search(&tmp.s("a"), "schleife", false, &AtomicBool::new(false)).unwrap();
+    assert_eq!(r.entries.len(), 1);
+}

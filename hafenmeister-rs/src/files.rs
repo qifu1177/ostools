@@ -1,6 +1,7 @@
 //! Ordner lesen, kopieren, verschieben.
 use crate::msg;
 use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
 use std::fs::{self, Metadata};
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -165,21 +166,74 @@ fn millis(t: io::Result<SystemTime>) -> f64 {
     t.ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0.0, |d| d.as_secs_f64() * 1000.0)
 }
 
+fn entry(d: &fs::DirEntry, name: String) -> Entry {
+    let full = d.path();
+    let kind = d.file_type().ok();
+    let link = kind.is_some_and(|k| k.is_symlink());
+    let (dir, size, mtime, locked) = match fs::metadata(&full) {
+        Ok(m) => (m.is_dir(), if m.is_dir() { 0 } else { m.len() }, millis(m.modified()), false),
+        Err(_) => (kind.is_some_and(|k| k.is_dir()), 0, 0.0, true),
+    };
+    let hidden = d.file_name().to_string_lossy().starts_with('.');
+    Entry { name, path: show(&full), dir, link, size, mtime, locked, hidden }
+}
+
+/// Mehr Treffer zeigt die Oberfläche nicht an.
+pub const SEARCH_LIMIT: usize = 1000;
+
+#[derive(Debug, Serialize)]
+pub struct Matches {
+    pub entries: Vec<Entry>,
+    pub truncated: bool,
+}
+
+/// Sucht Dateien und Ordner, deren Name query enthält (ohne Groß-/Kleinschreibung), samt Unterordnern.
+/// Der Name eines Treffers ist sein Pfad ab dem Startordner. Verknüpften Ordnern wird nicht gefolgt.
+pub fn search(input: &str, query: &str, hidden: bool, cancel: &AtomicBool) -> Result<Matches, String> {
+    let root = normalize(input)?;
+    let fail = |e: io::Error| msg("err.open_dir", &[&root.display().to_string(), &explain(&e)]);
+    let needle = query.trim().to_lowercase();
+    let mut out = Matches { entries: Vec::new(), truncated: false };
+    if needle.is_empty() {
+        return Ok(out);
+    }
+    // Ebene für Ebene, damit nahe Treffer auch beim Erreichen der Grenze dabei sind
+    let mut queue = VecDeque::from([root.clone()]);
+    let mut first = Some(fs::read_dir(&root).map_err(fail)?);
+    while let Some(dir) = queue.pop_front() {
+        // Unlesbare Unterordner werden übergangen.
+        let Some(kids) = first.take().or_else(|| fs::read_dir(&dir).ok()) else { continue };
+        for d in kids.flatten() {
+            if cancel.load(Ordering::Relaxed) {
+                return Ok(out);
+            }
+            let name = d.file_name().to_string_lossy().into_owned();
+            if !hidden && name.starts_with('.') {
+                continue;
+            }
+            if name.to_lowercase().contains(&needle) {
+                if out.entries.len() == SEARCH_LIMIT {
+                    out.truncated = true;
+                    return Ok(out);
+                }
+                let full = d.path();
+                out.entries.push(entry(&d, show(full.strip_prefix(&root).unwrap_or(&full))));
+            }
+            if d.file_type().is_ok_and(|t| t.is_dir()) {
+                queue.push_back(d.path());
+            }
+        }
+    }
+    Ok(out)
+}
+
 pub fn list(input: &str) -> Result<Listing, String> {
     let dir = normalize(input)?;
     let fail = |e: io::Error| msg("err.open_dir", &[&dir.display().to_string(), &explain(&e)]);
     let mut entries = Vec::new();
     for d in fs::read_dir(&dir).map_err(fail)? {
         let d = d.map_err(fail)?;
-        let full = d.path();
-        let name = d.file_name().to_string_lossy().into_owned();
-        let kind = d.file_type().ok();
-        let link = kind.is_some_and(|k| k.is_symlink());
-        let (is_dir, size, mtime, locked) = match fs::metadata(&full) {
-            Ok(m) => (m.is_dir(), if m.is_dir() { 0 } else { m.len() }, millis(m.modified()), false),
-            Err(_) => (kind.is_some_and(|k| k.is_dir()), 0, 0.0, true),
-        };
-        entries.push(Entry { hidden: name.starts_with('.'), name, path: show(&full), dir: is_dir, link, size, mtime, locked });
+        entries.push(entry(&d, d.file_name().to_string_lossy().into_owned()));
     }
     Ok(Listing {
         path: show(&dir),

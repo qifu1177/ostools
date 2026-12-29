@@ -6,6 +6,7 @@
   const I = {
     folder: 'M1.5 3.5h4.6l1.5 1.8h6.9v8h-13z', file: 'M3.5 1.5h6l3 3v10h-9zM9.5 1.5v3h3',
     back: 'M10 3L5 8l5 5', fwd: 'M6 3l5 5-5 5', up: 'M8 13V3.5M3.8 7.5L8 3.3l4.2 4.2', reload: 'M13 8a5 5 0 1 1-1.6-3.7M13.2 1.8v3h-3',
+    search: 'M7 2.5a4.5 4.5 0 1 1 0 9a4.5 4.5 0 1 1 0-9zM10.3 10.3L14 14',
     grid: 'M2.5 2.5h4.5v4.5H2.5zM9 2.5h4.5v4.5H9zM2.5 9h4.5v4.5H2.5zM9 9h4.5v4.5H9z',
   };
   const mod = (e) => (api.platform === 'darwin' ? e.metaKey : e.ctrlKey);
@@ -32,7 +33,7 @@
   let split = 0.5;          // Anteil des linken Fensters
   let started = false;
 
-  const newTab = (path) => ({ path, back: [], fwd: [], sel: new Set(), cur: -1, anchor: -1, filter: '', scroll: 0, data: null, error: '', token: 0 });
+  const newTab = (path) => ({ path, back: [], fwd: [], sel: new Set(), cur: -1, anchor: -1, filter: '', scroll: 0, data: null, error: '', token: 0, deep: false, hits: null, busy: false, job: null });
   const panes = [0, 1].map((i) => ({ i, tabs: [], active: 0, sort: { key: 'name', dir: 1 }, grid: false, view: [], el: $(`.pane[data-pane="${i}"]`), ui: {} }));
   const tabOf = (p) => p.tabs[p.active];
   const other = (p) => panes[1 - p.i];
@@ -68,7 +69,8 @@
     u.where = h('div', { class: 'where' }, u.back, u.fwd, u.up, u.crumbs, iconBtn('reload', 'files.reload', () => load(p)), u.places);
     u.rename = h('button', { 'data-i18n': 'files.rename', onclick: () => doRename(p) });
     u.trash = h('button', { 'data-i18n': 'files.delete', onclick: () => doTrash(p) });
-    u.filter = h('input', { type: 'search', 'data-i18n-placeholder': 'files.filter', 'data-i18n-aria': 'files.filterLabel', oninput: () => { tabOf(p).filter = u.filter.value; tabOf(p).sel.clear(); arrange(p); } });
+    u.filter = h('input', { type: 'search', 'data-i18n-placeholder': 'files.filter', 'data-i18n-aria': 'files.filterLabel', oninput: () => { const t = tabOf(p); t.filter = u.filter.value; t.sel.clear(); runSearch(p, t); arrange(p); } });
+    u.deep = iconBtn('search', 'files.search', () => toggleSearch(p));
     u.cols = ['name', 'size', 'mtime'].map((k, i) => h('button', { onclick: () => { p.sort = { key: k, dir: p.sort.key === k ? -p.sort.dir : 1 }; arrange(p); persist(); } }));
     u.list = h('div', { class: 'list', tabindex: '0', role: 'listbox', 'aria-multiselectable': 'true', 'data-i18n-aria': 'files.list' });
     u.space = h('div'); u.rows = h('div'); u.empty = h('div', { class: 'empty' });
@@ -77,7 +79,7 @@
     u.head = h('div', { class: 'cols' }, u.cols);
     p.el.replaceChildren(
       h('div', { class: 'tabs' }, u.tabs, u.add, ...(addShell ? [addShell] : []), u.mode), u.where,
-      h('div', { class: 'actions' }, h('button', { 'data-i18n': 'files.newFolder', onclick: () => doMkdir(p) }), u.rename, u.trash, u.filter),
+      h('div', { class: 'actions' }, h('button', { 'data-i18n': 'files.newFolder', onclick: () => doMkdir(p) }), u.rename, u.trash, u.filter, u.deep),
       u.head, u.list, u.foot, u.shell);
     translate(p.el);
 
@@ -174,6 +176,7 @@
       if (!gone.term) { toast(tr('files.lastTab')); return; }
       p.tabs.push(newTab(gone.path));
     }
+    stopSearch(gone);
     const act = tabOf(p); p.tabs.splice(i, 1); gone.term?.dispose();
     const k = p.tabs.indexOf(act);
     switchTab(p, k >= 0 ? k : Math.min(i, p.tabs.length - 1), grab);
@@ -219,11 +222,12 @@
     }
     if (select) { t.sel = new Set(select); }
     if (tabOf(p) !== t) return;
+    if (t.deep && !t.busy) runSearch(p, t, true); // Treffer können sich geändert haben
     api.files.watch(p.i, t.path);
     show(p);
     if (select?.length) reveal(p, p.view.findIndex((x) => x.name === select[0]));
   }
-  function reset(t) { t.sel.clear(); t.cur = -1; t.anchor = -1; t.filter = ''; t.scroll = 0; t.data = null; t.error = ''; }
+  function reset(t) { stopSearch(t); t.deep = false; t.hits = null; t.sel.clear(); t.cur = -1; t.anchor = -1; t.filter = ''; t.scroll = 0; t.data = null; t.error = ''; }
   async function go(p, path, select) {
     const t = tabOf(p); if (path === t.path && !t.error) { load(p, { select }); return; }
     t.back.push(t.path); t.fwd = []; t.path = path; reset(t); persist(); await load(p, { select }); persist();
@@ -247,6 +251,35 @@
     p.ui.crumbs.replaceWith(field); field.focus(); field.select();
   }
 
+  // ---------- Suche in Unterordnern ----------
+  const searching = (t) => t.deep && Boolean(t.filter.trim());
+  const baseName = (x) => x.path.split(/[\\/]/).pop();
+  // Unter den Treffern können ein Ordner und sein Inhalt zugleich ausgewählt sein; dann zählt nur der Ordner.
+  const outer = (paths) => paths.filter((x) => !paths.some((y) => x.startsWith(y) && '/\\'.includes(x[y.length] || '-')));
+  function stopSearch(t) {
+    clearTimeout(t.timer);
+    if (t.job) api.cancel(t.job).catch(() => {});
+    t.job = null; t.busy = false;
+  }
+  // keep: die alten Treffer bleiben stehen, bis die neuen da sind.
+  function runSearch(p, t, keep = false) {
+    stopSearch(t);
+    if (!keep || !searching(t)) t.hits = null;
+    if (!searching(t)) return;
+    const id = crypto.randomUUID(); t.job = id; t.busy = true;
+    t.timer = setTimeout(async () => {
+      let hits;
+      try { hits = await api.files.search(id, t.path, t.filter.trim(), showHidden); } catch (e) { hits = { entries: [], error: e.message }; }
+      if (t.job !== id) return;
+      t.job = null; t.busy = false; t.hits = hits;
+      if (tabOf(p) === t) arrange(p);
+    }, 250); // nicht bei jedem Tastendruck die Platte durchlaufen
+  }
+  function toggleSearch(p, on = !tabOf(p).deep) {
+    const t = tabOf(p); t.deep = on; t.sel.clear(); t.cur = -1; t.anchor = -1;
+    runSearch(p, t); show(p); p.ui.filter.focus();
+  }
+
   // ---------- Anzeigen ----------
   function show(p) {
     const t = tabOf(p); const u = p.ui; const d = t.data;
@@ -259,6 +292,9 @@
       const b = h('button', { class: c.name === '/' ? 'root' : '', onclick: () => go(p, c.path) }, c.name); dropZone(b, () => c.path); return b;
     })));
     if (u.filter.value !== t.filter) u.filter.value = t.filter;
+    u.deep.setAttribute('aria-pressed', String(t.deep));
+    u.filter.dataset.i18nPlaceholder = t.deep ? 'files.searchField' : 'files.filter';
+    u.filter.placeholder = tr(u.filter.dataset.i18nPlaceholder);
     u.list.classList.toggle('grid', p.grid); u.head.classList.toggle('grid', p.grid);
     u.mode.setAttribute('aria-pressed', String(p.grid));
     arrange(p);
@@ -267,7 +303,9 @@
   function arrange(p) {
     const t = tabOf(p); if (t.term) return;
     const { key, dir } = p.sort; const q = t.filter.trim().toLowerCase();
-    p.view = (t.data?.entries || []).filter((x) => (showHidden || !x.hidden) && (!q || x.name.toLowerCase().includes(q)))
+    // Suchtreffer hat das Backend schon gefiltert.
+    const found = searching(t) ? t.hits?.entries || [] : (t.data?.entries || []).filter((x) => (showHidden || !x.hidden) && (!q || x.name.toLowerCase().includes(q)));
+    p.view = found
       .sort((a, b) => (b.dir - a.dir) || (key === 'name' ? 0 : a[key] - b[key]) * dir || collator.compare(a.name, b.name) * (key === 'name' ? dir : 1));
     const names = new Set(p.view.map((x) => x.name));
     for (const n of t.sel) if (!names.has(n)) t.sel.delete(n);
@@ -277,7 +315,7 @@
       b.textContent = tr(COLS[i]) + (key === k ? (dir > 0 ? ' ▲' : ' ▼') : '');
     });
     const e = p.ui.empty; e.hidden = p.view.length > 0 || (!t.data && !t.error);
-    e.textContent = t.error ? tr(t.error) : tr(q ? 'files.noMatch' : 'files.emptyFolder');
+    e.textContent = t.error ? tr(t.error) : searching(t) ? tr(t.busy ? 'files.searching' : t.hits?.error || 'files.noHits') : tr(q ? 'files.noMatch' : 'files.emptyFolder');
     rows(p); 
   }
   // Einträge je Zeile und Zeilenhöhe; die Liste ist ein Raster mit einer Spalte.
@@ -294,7 +332,7 @@
       const x = p.view[i]; const sel = t.sel.has(x.name);
       const el = h('div', {
         class: `row${x.dir ? ' dir' : ''}${sel ? ' sel' : ''}${i === t.cur ? ' cur' : ''}${x.locked ? ' locked' : ''}${clip?.mode === 'move' && clip.paths.includes(x.path) ? ' cut' : ''}`,
-        role: 'option', 'aria-selected': String(sel), 'data-i': String(i), draggable: 'true', title: x.name,
+        role: 'option', 'aria-selected': String(sel), 'data-i': String(i), draggable: 'true', title: searching(t) ? x.path : x.name,
         style: { top: `${Math.floor(i / per) * high}px`, ...(p.grid && { left: `${(i % per) * 100 / per}%`, width: `${100 / per}%` }) },
       }, h('div', { class: 'name' }, svg(x.dir ? I.folder : I.file), h('span', {}, x.name + (x.link ? tr('files.link') : ''))),
       h('div', { class: 'size' }, x.dir || x.locked ? '' : size(x.size)), h('div', { class: 'date' }, x.mtime ? dateFmt.format(x.mtime) : ''));
@@ -308,7 +346,10 @@
     const s = selected(p); const [a, b] = p.ui.foot.children; const d = tabOf(p).data;
     const bytes = s.reduce((n, x) => n + x.size, 0);
     a.textContent = s.length ? `${tr('files.selected', s.length, things(p.view.length))}${bytes ? `, ${size(bytes)}` : ''}` : things(p.view.length);
-    b.textContent = d?.free != null ? tr('files.free', size(d.free)) : '';
+    const t = tabOf(p);
+    if (searching(t) && t.busy) b.textContent = tr('files.searching');
+    else if (searching(t) && t.hits?.truncated) b.textContent = tr('files.truncated', p.view.length);
+    else b.textContent = d?.free != null ? tr('files.free', size(d.free)) : '';
   }
   function reveal(p, i) {
     if (i < 0) return; const t = tabOf(p); t.cur = i; t.anchor = i; scrollTo(p, i); rows(p);
@@ -405,6 +446,10 @@
   }
   async function transfer(paths, dest, mode) {
     const copy = mode === 'copy';
+    paths = outer(paths);
+    // Suchtreffer aus verschiedenen Ordnern können gleich heißen und würden sich am Ziel überschreiben.
+    const names = paths.map((x) => x.split(/[\\/]/).pop().toLowerCase());
+    if (new Set(names).size < names.length) { toast(tr('files.sameNames')); return; }
     try {
       let conflict = 'skip';
       const clash = await api.files.conflicts(paths, dest);
@@ -455,8 +500,9 @@
   }
   async function doRename(p) {
     const [x] = selected(p); if (!x || selected(p).length !== 1) return; const dir = tabOf(p).path;
-    const n = await ask({ title: tr('files.renameTitle', x.name), input: x.name, buttons: [{ label: tr('files.rename'), value: 'ok', kind: 'primary' }] });
-    if (n === null || n === x.name) return;
+    const old = baseName(x);
+    const n = await ask({ title: tr('files.renameTitle', old), input: old, buttons: [{ label: tr('files.rename'), value: 'ok', kind: 'primary' }] });
+    if (n === null || n === old) return;
     try { const name = await api.files.rename(x.path, n); await refresh([name], dir); } catch (e) { showError(tr('files.renameFailed'), e); }
     p.ui.list.focus();
   }
@@ -465,7 +511,7 @@
     const what = s.length === 1 ? tr('files.quoted', s[0].name) : things(s.length);
     if (await ask({ title: tr('files.deleteAsk', what), body: tr('files.trashHint'), buttons: [{ label: tr('files.delete'), value: 'ok', kind: 'danger' }] }) !== 'ok') return;
     try {
-      const bad = await api.files.trash(s.map((x) => x.path)); await refresh();
+      const bad = await api.files.trash(outer(s.map((x) => x.path))); await refresh();
       if (bad.length) ask({ title: tr('files.notDeleted', things(bad.length)), body: [h('ul', {}, bad.map((n) => h('li', {}, n))), tr('files.trashFailed')] });
       else toast(tr('files.deleted', things(s.length)));
     } catch (e) { showError(tr('files.deleteFailed'), e); }
@@ -482,6 +528,7 @@
     openMenu(e.clientX, e.clientY, x ? [
       { label: tr('files.open'), key: 'Enter', run: () => open(p, x) },
       ...(x.dir ? [{ label: tr('files.openNewTab'), run: () => addTab(p, x.path) }, { label: tr(`files.open${side}`), disabled: preview.isOpen(), run: () => addTab(there, x.path) }] : []),
+      ...(searching(tabOf(p)) ? [{ label: tr('files.showInFolder'), run: () => showInFolder(p, x) }] : []),
       { label: tr('files.reveal'), run: () => api.files.reveal(x.path) }, '-',
       { label: tr(`files.copy${side}`), key: 'F5', disabled: blocked, run: () => send('copy') }, { label: tr(`files.move${side}`), key: 'F6', disabled: blocked, run: () => send('move') }, '-',
       { label: tr('files.copy'), key: ctrl('C'), run: () => setClip(p, 'copy') }, { label: tr('files.cut'), key: ctrl('X'), run: () => setClip(p, 'move') },
@@ -492,7 +539,13 @@
       { label: tr(showHidden ? 'files.hideDot' : 'files.showDot'), key: ctrl('H'), run: toggleHidden },
     ]);
   }
-  function toggleHidden() { showHidden = !showHidden; persist(); panes.forEach(arrange); }
+  function toggleHidden() { showHidden = !showHidden; persist(); panes.forEach((p) => { runSearch(p, tabOf(p)); arrange(p); }); }
+  // Der Pfad des Elternordners; die Wurzel behält ihren Trenner.
+  function showInFolder(p, x) {
+    const name = baseName(x); const dir = x.path.slice(0, -name.length - 1);
+    const t = tabOf(p); stopSearch(t); t.deep = false; t.hits = null; t.filter = ''; t.sel.clear(); show(p);
+    go(p, !dir || dir.endsWith(':') ? x.path.slice(0, -name.length) : dir, [name]);
+  }
 
   // ---------- Tastatur ----------
   let typed = ''; let typedAt = 0;
@@ -520,9 +573,15 @@
     if (e.ctrlKey && k === 'Tab') { done(); return cycle(); }
     if (t.term) return;
     if (m && k === 'l') { done(); return editPath(p); }
+    if (m && e.shiftKey && k.toLowerCase() === 'f') { done(); return toggleSearch(p, true); }
     if (m && k === 'f') { done(); return p.ui.filter.focus(); }
     if (m && k === 'h') { done(); return toggleHidden(); }
-    if (e.target.matches('input')) { if (k === 'Escape' && e.target === p.ui.filter) { p.ui.filter.value = ''; t.filter = ''; arrange(p); p.ui.list.focus(); } return; }
+    if (e.target.matches('input')) {
+      if (e.target !== p.ui.filter) return;
+      if (k === 'Escape') { stopSearch(t); t.deep = false; t.hits = null; t.filter = ''; show(p); p.ui.list.focus(); }
+      if (t.deep && (k === 'Enter' || k === 'ArrowDown')) { done(); p.ui.list.focus(); }
+      return;
+    }
     if (e.altKey && k === 'ArrowLeft') { done(); return history(p, 'back', 'fwd'); }
     if (e.altKey && k === 'ArrowRight') { done(); return history(p, 'fwd', 'back'); }
     if (document.activeElement !== p.ui.list) return;
