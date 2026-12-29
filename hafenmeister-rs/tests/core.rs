@@ -793,3 +793,66 @@ fn git_zeilen_ohne_zeilenende_und_nach_umbenennung() {
     // Die Umbenennung selbst bleibt vorgemerkt.
     assert_eq!(indexed(&dir, "neu"), format!("{text}y\n"));
 }
+
+/// Verwirft die Zeilen mit genau diesen Texten (samt Vorzeichen) im Arbeitsverzeichnis.
+fn discard(dir: &str, path: &str, untracked: bool, wanted: &[&str]) {
+    let target = || Target::Work { path: path.into(), untracked };
+    let shown = git::diff(dir, &target()).unwrap();
+    let lines = shown.split('\n').enumerate().filter(|(_, l)| wanted.contains(l)).map(|(i, _)| i).collect();
+    git::act(dir, &Action::DiscardLines { target: target(), lines, shown }).unwrap();
+}
+
+#[test]
+fn git_einzelne_zeilen_verwerfen() {
+    let tmp = Tmp::new();
+    let dir = repo(&tmp);
+    let base: String = (1..=20).map(|n| format!("{n}\n")).collect();
+    fs::write(tmp.p("a/f"), &base).unwrap();
+    stage(&dir, &["f"]);
+    commit(&dir, "eins");
+    // Eine vorgemerkte Änderung muss im Index und in der Datei stehen bleiben.
+    let staged = base.replace("10\n", "zehn\n");
+    fs::write(tmp.p("a/f"), &staged).unwrap();
+    stage(&dir, &["f"]);
+    fs::write(tmp.p("a/f"), staged.replace("2\n3\n", "zwei\ndrei\n").replace("18\n", "18\nneu\n")).unwrap();
+
+    discard(&dir, "f", false, &["+neu"]);
+    assert_eq!(tmp.read("a/f"), staged.replace("2\n3\n", "zwei\ndrei\n"));
+    discard(&dir, "f", false, &["-2", "+zwei"]);
+    assert_eq!(tmp.read("a/f"), staged.replace("2\n3\n", "2\ndrei\n"));
+    assert_eq!(indexed(&dir, "f"), staged);
+
+    let work = || Target::Work { path: "f".into(), untracked: false };
+    let stale = Action::DiscardLines { target: work(), lines: vec![0], shown: "alt".into() };
+    assert!(git::act(&dir, &stale).unwrap_err().starts_with("err.git_changed"));
+    let index = || Target::Index { path: "f".into(), from: None };
+    let shown = git::diff(&dir, &index()).unwrap();
+    let wrong = Action::DiscardLines { target: index(), lines: vec![0], shown };
+    assert!(git::act(&dir, &wrong).unwrap_err().starts_with("err.git_lines"));
+}
+
+#[test]
+fn git_zeilen_in_neuen_und_geloeschten_dateien_verwerfen() {
+    let tmp = Tmp::new();
+    let dir = repo(&tmp);
+    fs::write(tmp.p("a/mit leer"), "eins\r\nzwei\r\ndrei").unwrap();
+    discard(&dir, "mit leer", true, &["+zwei\r"]);
+    assert_eq!(tmp.read("a/mit leer"), "eins\r\ndrei");
+    // Ohne jede Zeile verschwindet die neue Datei.
+    discard(&dir, "mit leer", true, &["+eins\r", "+drei"]);
+    assert!(!tmp.p("a/mit leer").exists());
+
+    fs::write(tmp.p("a/f"), "a\nb\nc\n").unwrap();
+    stage(&dir, &["f"]);
+    commit(&dir, "eins");
+    fs::remove_file(tmp.p("a/f")).unwrap();
+    discard(&dir, "f", false, &["-b"]);
+    assert_eq!(tmp.read("a/f"), "b\n");
+
+    // Mit autocrlf behält die Datei ihre Windows-Zeilenenden.
+    let out = Command::new("git").current_dir(&dir).args(["config", "core.autocrlf", "true"]).output().unwrap();
+    assert!(out.status.success());
+    fs::write(tmp.p("a/f"), "a\r\nb\r\nneu\r\nc\r\nx\r\n").unwrap();
+    discard(&dir, "f", false, &["+neu"]);
+    assert_eq!(tmp.read("a/f"), "a\r\nb\r\nc\r\nx\r\n");
+}

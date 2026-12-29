@@ -336,6 +336,8 @@ const TEXTS = {
   'git.unstageAll': ['Alle zurücknehmen', 'Unstage all', '全部取消'],
   'git.stageLines': ['Zeilen vormerken ({0})', 'Stage lines ({0})', '暂存所选行 ({0})'],
   'git.unstageLines': ['Zeilen zurücknehmen ({0})', 'Unstage lines ({0})', '取消暂存所选行 ({0})'],
+  'git.discardLines': ['Zeilen verwerfen ({0})', 'Discard lines ({0})', '放弃所选行 ({0})'],
+  'git.discardLinesAsk': ['Ausgewählte Zeilen ({0}) in „{1}“ verwerfen? Das lässt sich nicht rückgängig machen.', 'Discard the selected lines ({0}) in “{1}”? This cannot be undone.', '放弃“{1}”中所选的行 ({0})？此操作无法撤销。'],
   'git.linesHint': ['Zeilen anklicken, mit Umschalt einen Bereich.', 'Click lines, Shift-click for a range.', '点击选择行，按住 Shift 选择范围。'],
   'git.message': ['Commit-Nachricht', 'Commit message', '提交说明'],
   'git.amend': ['Letzten Commit ändern (amend)', 'Amend last commit', '修改上次提交'],

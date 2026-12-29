@@ -105,6 +105,8 @@ pub enum Action {
     /// Einzelne Zeilen vormerken (`target` = Arbeitsverzeichnis) oder zurücknehmen (`target` = Index).
     /// `lines` zählen im angezeigten Diff `shown`.
     Lines { target: Target, lines: Vec<usize>, shown: String },
+    /// Einzelne Zeilen im Arbeitsverzeichnis verwerfen; die Felder wie bei `Lines`.
+    DiscardLines { target: Target, lines: Vec<usize>, shown: String },
     Commit { message: String, amend: bool },
     Checkout { name: String },
     /// Zweig der Gegenstelle als lokalen Zweig auschecken
@@ -389,11 +391,12 @@ fn diff_bytes(root: &str, target: &Target) -> Result<Vec<u8>, String> {
     Ok(out.stdout)
 }
 
-fn apply_lines(root: &str, target: &Target, lines: &[usize], shown: &str) -> Result<(), String> {
-    let reverse = match target {
-        Target::Work { .. } => false,
-        Target::Index { .. } => true,
-        Target::Commit { .. } => return Err(msg("err.git_lines", &[])),
+fn apply_lines(root: &str, target: &Target, lines: &[usize], shown: &str, discard: bool) -> Result<(), String> {
+    // `reverse`: rückwärts anwenden. `cached`: nur den Index ändern, nicht die Datei.
+    let (reverse, cached) = match target {
+        Target::Work { .. } => (discard, !discard),
+        Target::Index { .. } if !discard => (true, true),
+        _ => return Err(msg("err.git_lines", &[])),
     };
     let raw = diff_bytes(root, target)?;
     // Die Zeilennummern gelten nur für genau den Diff, den der Benutzer vor sich hat.
@@ -401,7 +404,10 @@ fn apply_lines(root: &str, target: &Target, lines: &[usize], shown: &str) -> Res
         return Err(msg("err.git_changed", &[]));
     }
     let patch = patch::select(&raw, &lines.iter().copied().collect(), reverse).ok_or_else(|| msg("err.git_lines", &[]))?;
-    let mut args = vec!["apply", "--cached", "--whitespace=nowarn"];
+    let mut args = vec!["apply", "--whitespace=nowarn"];
+    if cached {
+        args.push("--cached");
+    }
     if reverse {
         args.push("-R");
     }
@@ -446,7 +452,8 @@ pub fn act(root: &str, action: &Action) -> Result<(), String> {
     match action {
         Action::Stage { paths } => with_paths(&["add", "-A"], paths),
         Action::Unstage { paths } => with_paths(&["reset", "-q"], paths),
-        Action::Lines { target, lines, shown } => apply_lines(root, target, lines, shown),
+        Action::Lines { target, lines, shown } => apply_lines(root, target, lines, shown, false),
+        Action::DiscardLines { target, lines, shown } => apply_lines(root, target, lines, shown, true),
         Action::Commit { message, amend } => {
             let mut args = vec!["commit", "-m", message];
             if *amend {

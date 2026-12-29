@@ -160,8 +160,9 @@
     // Auswahl einzelner Zeilen im Diff der Commit-Ansicht
     let lineDiff = null; // { target, text, picked, last }
     const lineBtn = h('button', { onclick: () => applyLines() });
+    const discardBtn = h('button', { class: 'danger', onclick: () => discardLines() });
     const lineHint = h('span');
-    const lineBar = h('div', { class: 'git-head git-lines', hidden: '' }, lineBtn, lineHint);
+    const lineBar = h('div', { class: 'git-head git-lines', hidden: '' }, lineBtn, discardBtn, lineHint);
     // Sonst markiert Umschalt-Klick Text, statt Zeilen auszuwählen.
     commitDiff.addEventListener('mousedown', (e) => { if (e.shiftKey) e.preventDefault(); });
     commitDiff.addEventListener('click', (e) => pickLine(e));
@@ -457,6 +458,10 @@
       [...commitDiff.children].forEach((row, i) => row.classList.toggle('picked', picked.has(i)));
       lineBtn.textContent = tr(target.kind === 'work' ? 'git.stageLines' : 'git.unstageLines', picked.size);
       lineBtn.disabled = Boolean(busy) || !picked.size;
+      // Verwerfen ändert die Datei selbst und gibt es deshalb nur im Arbeitsverzeichnis.
+      discardBtn.hidden = target.kind !== 'work';
+      discardBtn.textContent = tr('git.discardLines', picked.size);
+      discardBtn.disabled = lineBtn.disabled;
       lineHint.textContent = tr('git.linesHint');
     }
     // Klick wählt eine geänderte Zeile an oder ab, Umschalt-Klick den Bereich seit dem letzten Klick.
@@ -476,6 +481,11 @@
       if (!lineDiff?.picked.size) return;
       const { target, text, picked } = lineDiff;
       act({ op: 'lines', target, lines: [...picked], shown: text });
+    }
+    function discardLines() {
+      if (!lineDiff?.picked.size) return;
+      const { target, text, picked } = lineDiff;
+      confirmed(tr('git.discardLinesAsk', picked.size, target.path), tr('preview.discard'), { op: 'discard_lines', target, lines: [...picked], shown: text });
     }
     const targetOf = (kind, f) => (kind === 'work' ? { kind, path: f.path, untracked: f.code === '?' } : { kind, path: f.path, from: f.from });
     function showDiff() {
