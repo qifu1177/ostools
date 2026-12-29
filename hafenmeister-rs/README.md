@@ -34,6 +34,9 @@ keine der drei Sprachen, gilt Englisch.
 Die Breite der beiden Fenster lässt sich durch Ziehen an der mittleren Spalte ändern; ein Doppelklick dort
 stellt wieder gleiche Breiten ein.
 
+Der Knopf rechts in der Tab-Leiste schaltet jedes Fenster einzeln zwischen Liste und Raster um; die Wahl bleibt
+nach einem Neustart erhalten. Im Raster bewegen die Pfeiltasten die Auswahl in alle vier Richtungen.
+
 | Taste | Wirkung |
 |---|---|
 | F5 / F6 | Auswahl ins andere Fenster kopieren / verschieben |

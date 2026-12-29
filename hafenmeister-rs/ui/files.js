@@ -2,9 +2,11 @@
 (() => {
   const api = window.api;
   const ROW = 28;
+  const CELL = { w: 104, h: 96 };   // Rasterzelle; Höhe wie in style.css
   const I = {
     folder: 'M1.5 3.5h4.6l1.5 1.8h6.9v8h-13z', file: 'M3.5 1.5h6l3 3v10h-9zM9.5 1.5v3h3',
     back: 'M10 3L5 8l5 5', fwd: 'M6 3l5 5-5 5', up: 'M8 13V3.5M3.8 7.5L8 3.3l4.2 4.2', reload: 'M13 8a5 5 0 1 1-1.6-3.7M13.2 1.8v3h-3',
+    grid: 'M2.5 2.5h4.5v4.5H2.5zM9 2.5h4.5v4.5H9zM2.5 9h4.5v4.5H2.5zM9 9h4.5v4.5H9z',
   };
   const mod = (e) => (api.platform === 'darwin' ? e.metaKey : e.ctrlKey);
   const COLS = ['files.name', 'files.size', 'files.modified'];
@@ -31,13 +33,13 @@
   let started = false;
 
   const newTab = (path) => ({ path, back: [], fwd: [], sel: new Set(), cur: -1, anchor: -1, filter: '', scroll: 0, data: null, error: '', token: 0 });
-  const panes = [0, 1].map((i) => ({ i, tabs: [], active: 0, sort: { key: 'name', dir: 1 }, view: [], el: $(`.pane[data-pane="${i}"]`), ui: {} }));
+  const panes = [0, 1].map((i) => ({ i, tabs: [], active: 0, sort: { key: 'name', dir: 1 }, grid: false, view: [], el: $(`.pane[data-pane="${i}"]`), ui: {} }));
   const tabOf = (p) => p.tabs[p.active];
   const other = (p) => panes[1 - p.i];
   const selected = (p) => { const t = tabOf(p); return p.view.filter((e) => t.sel.has(e.name)); };
 
   function persist() {
-    saved.files = { focus, showHidden, split, panes: panes.map((p) => ({ active: p.active, sort: p.sort, tabs: p.tabs.map((t) => t.path) })) };
+    saved.files = { focus, showHidden, split, panes: panes.map((p) => ({ active: p.active, sort: p.sort, grid: p.grid, tabs: p.tabs.map((t) => t.path) })) };
     save();
   }
 
@@ -48,6 +50,8 @@
     const u = p.ui;
     u.tabs = h('div', { class: 'tablist', role: 'tablist' });
     u.add = h('button', { class: 'add', 'data-i18n-title': 'files.newTabKey', 'data-i18n-aria': 'files.newTab', onclick: () => addTab(p) }, '+');
+    u.mode = iconBtn('grid', 'files.grid', () => toggleGrid(p));
+    u.mode.classList.add('viewmode');
     u.back = iconBtn('back', 'files.back', () => history(p, 'back', 'fwd'));
     u.fwd = iconBtn('fwd', 'files.forward', () => history(p, 'fwd', 'back'));
     u.up = iconBtn('up', 'files.up', () => goUp(p));
@@ -62,10 +66,11 @@
     u.space = h('div'); u.rows = h('div'); u.empty = h('div', { class: 'empty' });
     u.list.append(u.space, u.rows, u.empty);
     u.foot = h('div', { class: 'foot' }, h('span'), h('span'));
+    u.head = h('div', { class: 'cols' }, u.cols);
     p.el.replaceChildren(
-      h('div', { class: 'tabs' }, u.tabs, u.add), u.where,
+      h('div', { class: 'tabs' }, u.tabs, u.add, u.mode), u.where,
       h('div', { class: 'actions' }, h('button', { 'data-i18n': 'files.newFolder', onclick: () => doMkdir(p) }), u.rename, u.trash, u.filter),
-      h('div', { class: 'cols' }, u.cols), u.list, u.foot);
+      u.head, u.list, u.foot);
     translate(p.el);
 
     p.el.addEventListener('mousedown', () => setFocus(p.i), true);
@@ -223,6 +228,8 @@
       const b = h('button', { class: c.name === '/' ? 'root' : '', onclick: () => go(p, c.path) }, c.name); dropZone(b, () => c.path); return b;
     })));
     if (u.filter.value !== t.filter) u.filter.value = t.filter;
+    u.list.classList.toggle('grid', p.grid); u.head.classList.toggle('grid', p.grid);
+    u.mode.setAttribute('aria-pressed', String(p.grid));
     arrange(p);
     u.list.scrollTop = t.scroll; rows(p);
   }
@@ -237,22 +244,26 @@
       const k = ['name', 'size', 'mtime'][i]; b.classList.toggle('sorted', key === k);
       b.textContent = tr(COLS[i]) + (key === k ? (dir > 0 ? ' ▲' : ' ▼') : '');
     });
-    p.ui.space.style.height = `${p.view.length * ROW}px`;
     const e = p.ui.empty; e.hidden = p.view.length > 0 || (!t.data && !t.error);
     e.textContent = t.error ? tr(t.error) : tr(q ? 'files.noMatch' : 'files.emptyFolder');
     rows(p); 
   }
+  // Einträge je Zeile und Zeilenhöhe; die Liste ist ein Raster mit einer Spalte.
+  const layout = (p) => (p.grid ? { per: Math.max(1, Math.floor(p.ui.list.clientWidth / CELL.w)), high: CELL.h } : { per: 1, high: ROW });
   // Nur sichtbare Zeilen zeichnen, damit auch Ordner mit vielen tausend Dateien flüssig bleiben
   function rows(p) {
     const t = tabOf(p); if (!t) return;
-    const from = Math.max(0, Math.floor(p.ui.list.scrollTop / ROW) - 6);
-    const to = Math.min(p.view.length, from + Math.ceil(p.ui.list.clientHeight / ROW) + 12);
+    const { per, high } = layout(p);
+    p.ui.space.style.height = `${Math.ceil(p.view.length / per) * high}px`;
+    const from = Math.max(0, Math.floor(p.ui.list.scrollTop / high) - 6) * per;
+    const to = Math.min(p.view.length, from + (Math.ceil(p.ui.list.clientHeight / high) + 12) * per);
     const out = [];
     for (let i = from; i < to; i++) {
       const x = p.view[i]; const sel = t.sel.has(x.name);
       const el = h('div', {
         class: `row${x.dir ? ' dir' : ''}${sel ? ' sel' : ''}${i === t.cur ? ' cur' : ''}${x.locked ? ' locked' : ''}${clip?.mode === 'move' && clip.paths.includes(x.path) ? ' cut' : ''}`,
-        role: 'option', 'aria-selected': String(sel), 'data-i': String(i), draggable: 'true', title: x.name, style: { top: `${i * ROW}px` },
+        role: 'option', 'aria-selected': String(sel), 'data-i': String(i), draggable: 'true', title: x.name,
+        style: { top: `${Math.floor(i / per) * high}px`, ...(p.grid && { left: `${(i % per) * 100 / per}%`, width: `${100 / per}%` }) },
       }, h('div', { class: 'name' }, svg(x.dir ? I.folder : I.file), h('span', {}, x.name + (x.link ? tr('files.link') : ''))),
       h('div', { class: 'size' }, x.dir || x.locked ? '' : size(x.size)), h('div', { class: 'date' }, x.mtime ? dateFmt.format(x.mtime) : ''));
       if (x.dir) dropZone(el, () => x.path);
@@ -271,8 +282,12 @@
     if (i < 0) return; const t = tabOf(p); t.cur = i; t.anchor = i; scrollTo(p, i); rows(p);
   }
   function scrollTo(p, i) {
-    const l = p.ui.list; const y = i * ROW;
-    if (y < l.scrollTop) l.scrollTop = y; else if (y + ROW > l.scrollTop + l.clientHeight) l.scrollTop = y + ROW - l.clientHeight;
+    const l = p.ui.list; const { per, high } = layout(p); const y = Math.floor(i / per) * high;
+    if (y < l.scrollTop) l.scrollTop = y; else if (y + high > l.scrollTop + l.clientHeight) l.scrollTop = y + high - l.clientHeight;
+  }
+  function toggleGrid(p) {
+    p.grid = !p.grid; persist(); show(p);
+    scrollTo(p, Math.max(0, tabOf(p).cur)); rows(p); p.ui.list.focus();
   }
 
   // ---------- Auswahl ----------
@@ -475,10 +490,11 @@
     if (m && k === 'c') { done(); return setClip(p, 'copy'); }
     if (m && k === 'x') { done(); return setClip(p, 'move'); }
     if (m && k === 'v') { done(); return paste(p); }
-    const page = Math.max(1, Math.floor(p.ui.list.clientHeight / ROW) - 1);
-    const step = { ArrowDown: 1, ArrowUp: -1, PageDown: page, PageUp: -page, Home: -1e9, End: 1e9 }[k];
+    const { per, high } = layout(p);
+    const page = Math.max(1, Math.floor(p.ui.list.clientHeight / high) - 1) * per;
+    const step = { ArrowDown: per, ArrowUp: -per, PageDown: page, PageUp: -page, Home: -1e9, End: 1e9, ...(p.grid && { ArrowLeft: -1, ArrowRight: 1 }) }[k];
     if (step && p.view.length) {
-      done(); const i = Math.max(0, Math.min(p.view.length - 1, t.cur + step));
+      done(); const i = p.grid && t.cur < 0 && k !== 'End' ? 0 : Math.max(0, Math.min(p.view.length - 1, t.cur + step));
       if (e.shiftKey) { if (t.anchor < 0) t.anchor = i; t.sel = range(p, t.anchor, i); } else { t.sel = new Set([p.view[i].name]); t.anchor = i; }
       t.cur = i; scrollTo(p, i); return rows(p);
     }
@@ -506,6 +522,7 @@
       p.tabs = (sp?.tabs?.length ? sp.tabs : [p.i ? places.folders.find((f) => f.name === 'place.downloads')?.path || home : home]).map(newTab);
       p.active = Math.min(sp?.active || 0, p.tabs.length - 1);
       if (sp?.sort) p.sort = sp.sort;
+      p.grid = Boolean(sp?.grid);
       build(p);
       fillPlaces(p);
       show(p); load(p);

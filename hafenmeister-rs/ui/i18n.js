@@ -136,6 +136,7 @@ const TEXTS = {
   'files.filter': ['Filtern', 'Filter', '筛选'],
   'files.filterLabel': ['Dateien filtern', 'Filter files', '筛选文件'],
   'files.list': ['Dateien und Ordner', 'Files and folders', '文件和文件夹'],
+  'files.grid': ['Rasteransicht', 'Grid view', '网格视图'],
   'files.name': ['Name', 'Name', '名称'],
   'files.size': ['Größe', 'Size', '大小'],
   'files.modified': ['Geändert', 'Modified', '修改时间'],

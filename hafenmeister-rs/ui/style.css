@@ -147,6 +147,16 @@ td.act button { height: 26px; color: var(--mark); }
 .row.locked .name { color: var(--ink-2); }
 .row.drop { box-shadow: inset 0 0 0 2px var(--mark); }
 .list.drop { box-shadow: inset 0 0 0 2px var(--mark); }
+/* Rasteransicht */
+.tabs .viewmode { height: 28px; margin: 1px 6px 0 auto; }
+.tabs .viewmode[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: var(--deep); }
+.cols.grid { display: flex; }
+.list.grid .row { height: 96px; display: flex; flex-direction: column; align-items: stretch; padding: 8px 4px; border-radius: 3px; }
+.list.grid .row > * { padding: 0; }
+.list.grid .size, .list.grid .date { display: none; }
+.list.grid .name { flex-direction: column; gap: 6px; text-align: center; white-space: normal; }
+.list.grid .name svg { width: 40px; height: 40px; stroke-width: .6; }
+.list.grid .name span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; max-width: 100%; line-height: 1.25; overflow-wrap: anywhere; }
 .foot { flex: none; display: flex; justify-content: space-between; gap: 12px; padding: 5px 10px; border-top: 1px solid var(--coast); color: var(--ink-2); font-size: 12.5px; white-space: nowrap; overflow: hidden; }
 .transfer { background: var(--shoal); display: flex; flex-direction: column; justify-content: center; gap: 8px; padding: 0 4px; cursor: col-resize; touch-action: none; }
 .transfer button { cursor: default; }
