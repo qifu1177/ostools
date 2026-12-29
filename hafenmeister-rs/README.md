@@ -1,6 +1,6 @@
 # Hafenmeister (Rust)
 
-Desktop-Tool für Windows, macOS und Linux: Ports überwachen und Dateien in zwei Fenstern verwalten.
+Desktop-Tool für Windows, macOS und Linux: Ports überwachen, Dateien in zwei Fenstern verwalten und mit Git arbeiten.
 Neubau der Electron-App aus `../hafenmeister` mit Rust und [Tauri 2](https://tauri.app/).
 
 ## Starten aus dem Quellcode
@@ -70,6 +70,25 @@ Strg+Tab wechselt den Tab. `exit` schließt den Tab. Ein Terminal-Tab wird nicht
 vorn liegt, ist das Übertragen ins rechte Fenster gesperrt. Die Oberfläche nutzt [xterm.js](https://xtermjs.org/)
 (MIT, `ui/xterm-LICENSE.txt`), die Shell läuft über `portable-pty`.
 
+## Git
+
+Der Git-Knopf in der mittleren Spalte oder in der Tab-Leiste des rechten Fensters öffnet rechts einen Git-Tab für das
+Repository, in dem der Ordner des linken Fensters liegt. Aufbau und Bedienung folgen
+[Git Extensions](https://github.com/gitextensions/gitextensions). Git muss installiert und im Suchpfad sein.
+
+- Verlauf mit Revisionsgraph und Marken für Zweige, Gegenstellen und Tags; Arbeitsverzeichnis und Index stehen als
+  eigene Zeilen obenan (höchstens 1000 Commits)
+- Seitenleiste mit Zweigen, Gegenstellen, Tags und Stashes (Doppelklick: auschecken bzw. Stash anwenden)
+- Unter dem Verlauf Commit-Angaben, geänderte Dateien und Diff
+- Commit-Ansicht: Dateien vormerken und zurücknehmen (Doppelklick oder Enter), committen, amend, committen und pushen
+  (Strg/Cmd+Enter committet)
+- Pull (nur vorspulen), Push, Fetch, Stash, Zweig anlegen und löschen über Knöpfe und Kontextmenüs
+
+F5 liest neu; das geschieht auch beim Zurückwechseln zum Tab oder zur App. Git fragt nicht nach Passwörtern:
+Für Gegenstellen braucht es einen SSH-Schlüssel oder einen Credential Helper. Merge, Rebase und Konflikte bleiben
+dem Terminal überlassen. Ein Git-Tab wird nicht gespeichert, und solange er rechts vorn liegt, ist das Übertragen
+ins rechte Fenster gesperrt.
+
 ## Vorschau
 
 F3 oder der Knopf „Vorschau“ zeigt rechts die links ausgewählte Datei: Bild, Video, PDF, Markdown oder Text.
@@ -84,7 +103,8 @@ Systems ab; unter Linux zeigt WebKitGTK keine PDFs an.
 - `src/files.rs`: Ordner lesen, kopieren, verschieben
 - `src/preview.rs`: Text lesen und speichern, Markdown in HTML wandeln
 - `src/term.rs`: Shell im Pseudoterminal (Oberfläche: `ui/terminal.js`)
-- `tests/core.rs`: Tests für `net`, `files`, `preview` und `term`
+- `src/git.rs`: Git-Befehle aufrufen und auswerten (Oberfläche: `ui/git.js`)
+- `tests/core.rs`: Tests für `net`, `files`, `preview`, `term` und `git`
 - `ui/i18n.js`: alle Texte in drei Sprachen. Das Backend schickt nur Schlüssel (`msg()` in `src/lib.rs`).
 - `ui/`: Oberfläche. `bridge.js` stellt `window.api` bereit, `dnd.js` übernimmt Ziehen und Ablegen.
   Schrift: Archivo (SIL Open Font License)

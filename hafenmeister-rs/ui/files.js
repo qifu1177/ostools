@@ -32,12 +32,12 @@
   const tabOf = (p) => p.tabs[p.active];
   const other = (p) => panes[1 - p.i];
   const selected = (p) => { const t = tabOf(p); return p.view.filter((e) => t.sel.has(e.name)); };
-  const focusPane = (p) => { const t = tabOf(p); if (t.term) t.term.focus(); else p.ui.list.focus(); };
+  const focusPane = (p) => { const t = tabOf(p); if (t.tool) t.tool.focus(); else p.ui.list.focus(); };
 
   function persist() {
-    // Terminals werden nicht gespeichert: Ihre Shell endet mit der App.
+    // Terminal- und Git-Tabs werden nicht gespeichert: Die Shell endet mit der App.
     saved.files = { focus, showHidden, split, panes: panes.map((p) => {
-      const folders = p.tabs.filter((t) => !t.term);
+      const folders = p.tabs.filter((t) => !t.tool);
       return { active: Math.max(0, folders.indexOf(tabOf(p))), sort: p.sort, grid: p.grid, tabs: (folders.length ? folders : p.tabs).map((t) => t.path) };
     }) };
     save();
@@ -48,9 +48,10 @@
     const u = p.ui;
     u.tabs = h('div', { class: 'tablist', role: 'tablist' });
     u.add = h('button', { class: 'add', 'data-i18n-title': 'files.newTabKey', 'data-i18n-aria': 'files.newTab', onclick: () => addTab(p) }, '+');
-    // Terminals gibt es nur im rechten Fenster.
+    // Terminal und Git gibt es nur im rechten Fenster.
     const addShell = p.i === 1 ? h('button', { class: 'add', 'data-i18n-title': 'term.new', 'data-i18n-aria': 'term.new', onclick: () => addTerminal(p) }, '>_') : null;
-    u.shell = h('div', { class: 'term-view' });
+    const addRepo = p.i === 1 ? iconBtn('git', 'git.new', () => addGit(p), 'add') : null;
+    u.shell = h('div', { class: 'tool-view' });
     u.mode = iconBtn('grid', 'files.grid', () => toggleGrid(p));
     u.mode.classList.add('viewmode');
     u.back = iconBtn('back', 'files.back', () => history(p, 'back', 'fwd'));
@@ -70,7 +71,7 @@
     u.foot = h('div', { class: 'foot' }, h('span'), h('span'));
     u.head = h('div', { class: 'cols' }, u.cols);
     p.el.replaceChildren(
-      h('div', { class: 'tabs' }, u.tabs, u.add, ...(addShell ? [addShell] : []), u.mode), u.where,
+      h('div', { class: 'tabs' }, u.tabs, u.add, ...(addShell ? [addShell, addRepo] : []), u.mode), u.where,
       h('div', { class: 'actions' }, iconBtn('newFolder', 'files.newFolder', () => doMkdir(p), 'ib'), iconBtn('newFile', 'files.newFileKey', () => doMkfile(p), 'ib'), u.rename, u.trash, h('div', { class: 'find' }, u.filter, u.deep)),
       u.head, u.list, u.foot, u.shell);
     translate(p.el);
@@ -101,7 +102,7 @@
   function buttons() {
     const p = panes[focus]; if (!tabOf(p)) return;
     const none = !selected(p).length;
-    const blocked = preview.isOpen() || Boolean(tabOf(other(p))?.term);
+    const blocked = preview.isOpen() || Boolean(tabOf(other(p))?.tool);
     $('#do-copy').disabled = none || blocked; $('#do-move').disabled = none || blocked;
     const to = tabOf(other(p))?.path;
     $('#do-copy').title = `${tr('files.copyTo', to)} (F5)`; $('#do-move').title = `${tr('files.moveTo', to)} (F6)`;
@@ -153,23 +154,30 @@
   function addTerminal(p) {
     const t = newTab(tabOf(panes[0]).path); // Die Shell startet im Ordner des linken Fensters.
     // Endet die Shell (exit), schließt sich ihr Tab, ohne den Fokus aus dem anderen Fenster zu holen.
-    t.term = terminals.create(t.path, () => { const i = p.tabs.indexOf(t); if (i >= 0) closeTab(p, i, focus === p.i); });
+    t.tool = terminals.create(t.path, () => { const i = p.tabs.indexOf(t); if (i >= 0) closeTab(p, i, focus === p.i); });
     p.tabs.splice(p.active + 1, 0, t); switchTab(p, p.active + 1);
   }
-  // Der Knopf in der Mitte: Das Terminal liegt rechts, dafür muss die Vorschau weichen.
-  $('#do-term').onclick = async () => {
+  function addGit(p) {
+    const t = newTab(tabOf(panes[0]).path); // Gezeigt wird das Repository des Ordners im linken Fenster.
+    t.tool = gitView.create(t.path);
+    p.tabs.splice(p.active + 1, 0, t); switchTab(p, p.active + 1);
+  }
+  // Die Knöpfe in der Mitte: Terminal und Git liegen rechts, dafür muss die Vorschau weichen.
+  async function openRight(add) {
     if (!started) return;
     if (preview.isOpen()) await togglePreview();
-    if (!preview.isOpen()) addTerminal(panes[1]);
-  };
+    if (!preview.isOpen()) add(panes[1]);
+  }
+  $('#do-term').onclick = () => openRight(addTerminal);
+  $('#do-git').onclick = () => openRight(addGit);
   function closeTab(p, i, grab = true) {
     const gone = p.tabs[i];
     if (p.tabs.length === 1) {
-      if (!gone.term) { toast(tr('files.lastTab')); return; }
+      if (!gone.tool) { toast(tr('files.lastTab')); return; }
       p.tabs.push(newTab(gone.path));
     }
     stopSearch(gone);
-    const act = tabOf(p); p.tabs.splice(i, 1); gone.term?.dispose();
+    const act = tabOf(p); p.tabs.splice(i, 1); gone.tool?.dispose();
     const k = p.tabs.indexOf(act);
     switchTab(p, k >= 0 ? k : Math.min(i, p.tabs.length - 1), grab);
   }
@@ -180,7 +188,8 @@
       from.tabs.splice(at > index ? at - 1 : at, 0, t); from.active = from.tabs.indexOf(act); persist(); drawTabs(from); return;
     }
     if (from.tabs.length === 1) { toast(tr('files.lastTabPane')); return; }
-    if (from.tabs[index].term && to.i !== 1) { toast(tr('term.rightOnly')); return; }
+    const tool = from.tabs[index].tool;
+    if (tool && to.i !== 1) { toast(tr(`${tool.kind}.rightOnly`)); return; }
     const act = tabOf(from); const [t] = from.tabs.splice(index, 1);
     const k = from.tabs.indexOf(act);
     from.active = k >= 0 ? k : Math.min(index, from.tabs.length - 1);
@@ -188,21 +197,21 @@
     persist(); show(from); load(from); show(to); load(to); setFocus(to.i);
   }
   const folderName = (t) => t.data?.name || t.path.split(/[\\/]/).filter(Boolean).pop() || t.path;
-  const tabName = (t) => (t.term ? `${tr('term.title')}: ${folderName(t)}` : folderName(t));
+  const tabName = (t) => (t.tool ? `${tr(`${t.tool.kind}.title`)}: ${folderName(t)}` : folderName(t));
   function drawTabs(p) {
     p.ui.tabs.replaceChildren(...p.tabs.map((t, i) => {
       const el = h('div', { class: 'tab', role: 'tab', 'aria-selected': String(i === p.active), draggable: 'true', title: t.path, onauxclick: (e) => { if (e.button === 1) closeTab(p, i); } },
         h('button', { class: 'label', onclick: () => { if (i !== p.active) switchTab(p, i); } }, tabName(t)),
-        p.tabs.length > 1 || t.term ? h('button', { class: 'close', 'aria-label': tr('files.closeTab', tabName(t)), title: tr('files.closeTabKey'), onclick: () => closeTab(p, i) }, '×') : null);
+        p.tabs.length > 1 || t.tool ? h('button', { class: 'close', 'aria-label': tr('files.closeTab', tabName(t)), title: tr('files.closeTabKey'), onclick: () => closeTab(p, i) }, '×') : null);
       el.addEventListener('dragstart', (e) => { drag = { kind: 'tab', pane: p, index: i }; e.dataTransfer.setData('text/plain', t.path); e.dataTransfer.effectAllowed = 'move'; e.stopPropagation(); });
-      dropZone(el, () => (t.term ? null : t.path), (d) => { const r = el.getBoundingClientRect(); moveTab(d.pane, d.index, p, d.x > r.left + r.width / 2 ? i + 1 : i); });
+      dropZone(el, () => (t.tool ? null : t.path), (d) => { const r = el.getBoundingClientRect(); moveTab(d.pane, d.index, p, d.x > r.left + r.width / 2 ? i + 1 : i); });
       return el;
     }));
   }
 
   // ---------- Laden und Navigieren ----------
   async function load(p, { select } = {}) {
-    const t = tabOf(p); if (t.term) return;
+    const t = tabOf(p); if (t.tool) return;
     const token = ++t.token; const asked = t.path;
     try {
       const data = await api.files.list(asked);
@@ -292,8 +301,8 @@
   function show(p) {
     const t = tabOf(p); const u = p.ui; const d = t.data;
     drawTabs(p);
-    p.el.classList.toggle('term', Boolean(t.term));
-    if (t.term) { p.view = []; t.term.attach(u.shell); buttons(); return; }
+    p.el.classList.toggle('tool', Boolean(t.tool));
+    if (t.tool) { p.view = []; t.tool.attach(u.shell); buttons(); return; }
     u.shell.replaceChildren();
     u.back.disabled = !t.back.length; u.fwd.disabled = !t.fwd.length; u.up.disabled = !(d?.parent || t.error);
     u.crumbs.replaceChildren(h('div', { class: 'trail' }, (d?.crumbs || [{ name: t.path, path: t.path }]).map((c) => {
@@ -309,7 +318,7 @@
     u.list.scrollTop = t.scroll; rows(p);
   }
   function arrange(p) {
-    const t = tabOf(p); if (t.term) return;
+    const t = tabOf(p); if (t.tool) return;
     const { key, dir } = p.sort; const q = t.filter.trim().toLowerCase();
     // Suchtreffer hat das Backend schon gefiltert.
     const match = matcher(q);
@@ -331,7 +340,7 @@
   const layout = (p) => (p.grid ? { per: Math.max(1, Math.floor(p.ui.list.clientWidth / CELL.w)), high: CELL.h } : { per: 1, high: ROW });
   // Nur sichtbare Zeilen zeichnen, damit auch Ordner mit vielen tausend Dateien flüssig bleiben
   function rows(p) {
-    const t = tabOf(p); if (!t || t.term) return;
+    const t = tabOf(p); if (!t || t.tool) return;
     const { per, high } = layout(p);
     p.ui.space.style.height = `${Math.ceil(p.view.length / per) * high}px`;
     const from = Math.max(0, Math.floor(p.ui.list.scrollTop / high) - 6) * per;
@@ -446,7 +455,7 @@
       document.body.append(ghost); e.dataTransfer.setDragImage(ghost, -10, 10); setTimeout(() => ghost.remove());
     });
     dropZone(p.ui.list, () => tabOf(p).path);
-    dropZone(p.ui.tabs.parentElement, () => (tabOf(p).term ? null : tabOf(p).path), (d) => moveTab(d.pane, d.index, p, p.tabs.length));
+    dropZone(p.ui.tabs.parentElement, () => (tabOf(p).tool ? null : tabOf(p).path), (d) => moveTab(d.pane, d.index, p, p.tabs.length));
   }
 
   // ---------- Aktionen ----------
@@ -492,7 +501,7 @@
     const p = panes[focus]; const s = selected(p); if (!s.length) return;
     if (preview.isOpen()) { toast(tr('preview.blocked')); return; }
     const dest = tabOf(other(p));
-    if (dest.term) { toast(tr('term.blocked')); return; }
+    if (dest.tool) { toast(tr(`${dest.tool.kind}.blocked`)); return; }
     if (dest.error) { showError(tr('files.noTarget'), new Error(dest.error)); return; }
     if (dest.path === tabOf(p).path) { toast(tr('files.sameFolder')); return; }
     transfer(s.map((x) => x.path), dest.path, mode);
@@ -539,7 +548,7 @@
   function onContext(p, e) {
     e.preventDefault(); const x = entryAt(p, e); const s = selected(p); const there = other(p);
     const side = there.i ? 'Right' : 'Left';
-    const blocked = preview.isOpen() || Boolean(tabOf(there).term);
+    const blocked = preview.isOpen() || Boolean(tabOf(there).tool);
     const ctrl = (key) => `${tr('key.ctrl')}+${key}`;
     openMenu(e.clientX, e.clientY, x ? [
       { label: tr('files.open'), key: 'Enter', run: () => open(p, x) },
@@ -583,12 +592,12 @@
     if (preview.contains(e.target)) { if (k === 'Escape') panes[0].ui.list.focus(); return; }
     if (k === 'F5') { done(); return send('copy'); }
     if (k === 'F6') { done(); return send('move'); }
-    if (k === 'F7' && !t.term) { done(); return doMkdir(p); }
-    if (k === 'F4' && e.shiftKey && !t.term) { done(); return doMkfile(p); }
+    if (k === 'F7' && !t.tool) { done(); return doMkdir(p); }
+    if (k === 'F4' && e.shiftKey && !t.tool) { done(); return doMkfile(p); }
     if (m && k === 't') { done(); return addTab(p); }
     if (m && k === 'w') { done(); return closeTab(p, p.active); }
     if (e.ctrlKey && k === 'Tab') { done(); return cycle(); }
-    if (t.term) return;
+    if (t.tool) return;
     if (m && k === 'l') { done(); return editPath(p); }
     if (m && e.shiftKey && k.toLowerCase() === 'f') { done(); return toggleSearch(p, true); }
     if (m && k === 'f') { done(); return p.ui.filter.focus(); }

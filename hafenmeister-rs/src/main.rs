@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use hafenmeister::{files, net, preview, term};
+use hafenmeister::{files, git, net, preview, term};
 use notify::{RecursiveMode, Watcher};
 use serde::Serialize;
 use serde_json::Value;
@@ -250,6 +250,23 @@ fn term_close(terms: State<'_, Terminals>, id: String) {
 }
 
 #[tauri::command]
+async fn git_load(dir: String) -> Result<git::Repo, String> {
+    blocking(move || git::load(&dir)).await
+}
+#[tauri::command]
+async fn git_details(root: String, hash: String) -> Result<git::Details, String> {
+    blocking(move || git::details(&root, &hash)).await
+}
+#[tauri::command]
+async fn git_diff(root: String, target: git::Target) -> Result<String, String> {
+    blocking(move || git::diff(&root, &target)).await
+}
+#[tauri::command]
+async fn git_act(root: String, action: git::Action) -> Result<(), String> {
+    blocking(move || git::act(&root, &action)).await
+}
+
+#[tauri::command]
 fn clipboard_write(clip: State<'_, Clip>, text: String) -> Result<(), String> {
     let mut slot = lock(&clip.0);
     if slot.is_none() {
@@ -385,6 +402,10 @@ fn main() {
             term_write,
             term_resize,
             term_close,
+            git_load,
+            git_details,
+            git_diff,
+            git_act,
             clipboard_write,
             state_load,
             state_save,

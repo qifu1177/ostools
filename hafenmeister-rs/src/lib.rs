@@ -1,4 +1,5 @@
 pub mod files;
+pub mod git;
 pub mod net;
 pub mod preview;
 pub mod term;

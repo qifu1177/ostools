@@ -1,5 +1,6 @@
 use hafenmeister::files::{self, Clash, Conflict, Mode, TransferRequest, TransferResult};
 use hafenmeister::net::{self, EndRequest, ScanRequest};
+use hafenmeister::git::{self, Action, Target};
 use hafenmeister::preview;
 use hafenmeister::term;
 use std::fs;
@@ -423,4 +424,124 @@ fn neue_datei_ueberschreibt_nichts() {
     assert!(files::mkfile(&d, "a/b").is_err());
     assert!(files::mkfile(&d, "  ").is_err());
     fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Leeres Repository in a/, unabhängig von den Einstellungen des Rechners.
+fn repo(tmp: &Tmp) -> String {
+    let dir = tmp.s("a");
+    for args in [
+        &["init", "-q", "-b", "main"][..],
+        &["config", "user.name", "Test"],
+        &["config", "user.email", "test@example.org"],
+        &["config", "commit.gpgsign", "false"],
+        &["config", "core.autocrlf", "false"],
+        &["config", "core.hooksPath", "keine-hooks"],
+    ] {
+        assert!(Command::new("git").current_dir(&dir).args(args).status().unwrap().success());
+    }
+    dir
+}
+fn commit(dir: &str, message: &str) {
+    git::act(dir, &Action::Commit { message: message.into(), amend: false }).unwrap();
+}
+fn stage(dir: &str, paths: &[&str]) {
+    git::act(dir, &Action::Stage { paths: paths.iter().map(|p| p.to_string()).collect() }).unwrap();
+}
+fn codes(dir: &str) -> Vec<(String, char, char)> {
+    git::load(dir).unwrap().status.into_iter().map(|c| (c.path, c.index, c.work)).collect()
+}
+
+#[test]
+fn git_status_mit_umbenennung() {
+    let list = git::parse_status("R  neu.txt\0alt.txt\0 M a b.txt\0?? x\0");
+    let got: Vec<_> = list.iter().map(|c| (c.path.as_str(), c.from.as_deref(), c.index, c.work)).collect();
+    assert_eq!(got, [("neu.txt", Some("alt.txt"), 'R', ' '), ("a b.txt", None, ' ', 'M'), ("x", None, '?', '?')]);
+}
+
+#[test]
+fn git_vormerken_committen_und_verlauf() {
+    let tmp = Tmp::new();
+    let dir = repo(&tmp);
+    // Ohne ersten Commit
+    fs::write(tmp.p("a/eins.txt"), "eins\n").unwrap();
+    fs::write(tmp.p("a/*.txt"), "stern\n").ok();
+    let empty = git::load(&dir).unwrap();
+    assert_eq!((empty.branch.as_str(), empty.head.as_str(), empty.commits.len()), ("main", "", 0));
+    assert!(git::diff(&dir, &Target::Work { path: "eins.txt".into(), untracked: true }).unwrap().contains("+eins"));
+    stage(&dir, &["eins.txt"]);
+    git::act(&dir, &Action::Unstage { paths: vec!["eins.txt".into()] }).unwrap();
+    assert!(codes(&dir).contains(&("eins.txt".into(), '?', '?')));
+    stage(&dir, &["eins.txt"]);
+    commit(&dir, "erster\n\nmit Text");
+
+    let first = git::load(&dir).unwrap().head;
+    let d = git::details(&dir, &first).unwrap();
+    assert_eq!((d.message.as_str(), d.parents.len(), d.files.len()), ("erster\n\nmit Text", 0, 1));
+    let target = Target::Commit { hash: first.clone(), path: "eins.txt".into(), from: None };
+    assert!(git::diff(&dir, &target).unwrap().contains("+eins"));
+
+    fs::rename(tmp.p("a/eins.txt"), tmp.p("a/zwei.txt")).unwrap();
+    stage(&dir, &["eins.txt", "zwei.txt"]);
+    let diff = git::diff(&dir, &Target::Index { path: "zwei.txt".into(), from: Some("eins.txt".into()) }).unwrap();
+    assert!(diff.contains("rename from eins.txt"), "{diff}");
+    commit(&dir, "zweiter");
+    let r = git::load(&dir).unwrap();
+    assert_eq!(r.commits.iter().map(|c| c.subject.as_str()).collect::<Vec<_>>(), ["zweiter", "erster"]);
+    assert_eq!(r.commits[0].parents, [first]);
+    let d = git::details(&dir, &r.head).unwrap();
+    assert_eq!((d.files[0].index, d.files[0].from.as_deref(), d.files[0].path.as_str()), ('R', Some("eins.txt"), "zwei.txt"));
+}
+
+#[test]
+fn git_zweige_stash_und_push() {
+    let tmp = Tmp::new();
+    let dir = repo(&tmp);
+    fs::write(tmp.p("a/f"), "1\n").unwrap();
+    stage(&dir, &["f"]);
+    commit(&dir, "start");
+    let head = git::load(&dir).unwrap().head;
+    git::act(&dir, &Action::Branch { name: "neu".into(), at: head }).unwrap();
+    assert_eq!(git::load(&dir).unwrap().branch, "neu");
+    git::act(&dir, &Action::Checkout { name: "main".into() }).unwrap();
+    git::act(&dir, &Action::DeleteBranch { name: "neu".into() }).unwrap();
+
+    fs::write(tmp.p("a/f"), "2\n").unwrap();
+    fs::create_dir(tmp.p("a/neu")).unwrap();
+    fs::write(tmp.p("a/neu/u"), "u\n").unwrap();
+    assert!(git::diff(&dir, &Target::Work { path: "f".into(), untracked: false }).unwrap().contains("+2"));
+    git::act(&dir, &Action::Stash).unwrap();
+    let r = git::load(&dir).unwrap();
+    assert_eq!((r.status.len(), r.stashes.len(), r.commits.len()), (0, 1, 1));
+    assert!(!tmp.p("a/neu/u").exists());
+    assert_eq!(git::details(&dir, &r.stashes[0].hash).unwrap().files[0].path, "f");
+    git::act(&dir, &Action::StashPop { name: r.stashes[0].name.clone() }).unwrap();
+    assert_eq!(tmp.read("a/f"), "2\n");
+
+    assert!(git::act(&dir, &Action::Push).unwrap_err().starts_with("err.git_noremote"));
+    let bare = tmp.s("b");
+    for args in [&["init", "-q", "--bare", &bare][..], &["remote", "add", "origin", &bare]] {
+        assert!(Command::new("git").current_dir(&dir).args(args).status().unwrap().success());
+    }
+    git::act(&dir, &Action::Push).unwrap();
+    let r = git::load(&dir).unwrap();
+    assert_eq!((r.upstream.as_str(), r.ahead, r.behind), ("origin/main", 0, 0));
+    assert!(r.refs.iter().any(|x| x.kind == "remote" && x.name == "origin/main"));
+}
+
+#[test]
+fn git_lehnt_fremde_ordner_und_optionen_ab() {
+    let tmp = Tmp::new();
+    assert!(git::load("relativ").unwrap_err().starts_with("err.git_dir"));
+    // b liegt in keinem Repository, sofern das Temp-Verzeichnis keines ist.
+    assert!(git::load(&tmp.s("b")).unwrap_err().starts_with("err.git_norepo"));
+    let dir = repo(&tmp);
+    for action in [
+        Action::Checkout { name: "--force".into() },
+        Action::DeleteBranch { name: "-D".into() },
+        Action::Branch { name: "x".into(), at: "--orphan".into() },
+        Action::StashDrop { name: "".into() },
+    ] {
+        assert!(git::act(&dir, &action).unwrap_err().starts_with("err.git_name"), "{action:?}");
+    }
+    assert!(git::details(&dir, "--output=x").unwrap_err().starts_with("err.git_name"));
 }

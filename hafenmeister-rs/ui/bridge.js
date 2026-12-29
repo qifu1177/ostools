@@ -42,6 +42,12 @@
       onData: on('term'),
       onExit: on('term-exit'),
     },
+    git: {
+      load: (dir) => call('git_load', { dir }),
+      details: (root, hash) => call('git_details', { root, hash }),
+      diff: (root, target) => call('git_diff', { root, target }),
+      act: (root, action) => call('git_act', { root, action }),
+    },
     preview: {
       allow: (path) => call('preview_allow', { path }),
       url: (path) => window.__TAURI__.core.convertFileSrc(path),

@@ -1,0 +1,429 @@
+'use strict';
+// Git-Tab nach dem Vorbild von Git Extensions: Seitenbaum, Revisionsgraph, Commit-Details und Commit-Ansicht.
+(() => {
+  const api = window.api;
+  const LANE = 12; const ROW = 24; const COLORS = 6;
+  const views = new Set();
+  const mod = (e) => (api.platform === 'darwin' ? e.metaKey : e.ctrlKey);
+  const date = (seconds) => new Intl.DateTimeFormat(locale(), { dateStyle: 'short', timeStyle: 'short' }).format(seconds * 1000);
+
+  // Verteilt die Revisionen auf Spuren. Jede Spur merkt sich, welchen Commit sie als nächsten erwartet.
+  function layout(commits) {
+    const lanes = [];
+    const free = () => { const i = lanes.indexOf(null); return i < 0 ? lanes.length : i; };
+    return commits.map((c) => {
+      const before = [...lanes];
+      let col = before.indexOf(c.hash);
+      if (col < 0) col = free();
+      lanes.forEach((h, i) => { if (h === c.hash) lanes[i] = null; });
+      lanes[col] = null;
+      const targets = c.parents.map((parent, n) => {
+        let i = n ? lanes.indexOf(parent) : col;
+        if (i < 0) i = free();
+        lanes[i] = parent;
+        return i;
+      });
+      const lines = [];
+      before.forEach((h, i) => {
+        if (h == null) return;
+        if (h === c.hash) lines.push([i, 0, col, 0.5, i]);
+        else { lines.push([i, 0, i, 0.5, i]); lines.push([i, 0.5, i, 1, i]); }
+      });
+      for (const i of targets) lines.push([col, 0.5, i, 1, i]);
+      while (lanes.length && lanes[lanes.length - 1] == null) lanes.pop();
+      return { col, lines, width: Math.max(before.length, lanes.length, col + 1) };
+    });
+  }
+
+  function graph(row, width, artificial) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const node = (tag, attrs) => { const el = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); return el; };
+    const s = node('svg', { class: 'git-graph', width: width * LANE, height: ROW, 'aria-hidden': 'true' });
+    const x = (i) => i * LANE + LANE / 2;
+    for (const [a, y1, b, y2, color] of row.lines) s.append(node('path', { class: `lane${color % COLORS}`, d: `M${x(a)} ${y1 * ROW}L${x(b)} ${y2 * ROW}` }));
+    const dot = artificial ? node('rect', { x: x(row.col) - 4, y: ROW / 2 - 4, width: 8, height: 8 }) : node('circle', { cx: x(row.col), cy: ROW / 2, r: 4 });
+    dot.setAttribute('class', `dot lane${row.col % COLORS}`); s.append(dot);
+    return s;
+  }
+
+  const conflicted = (c) => [c.index, c.work].includes('U') || (c.index === c.work && 'AD'.includes(c.index));
+  const unstagedOf = (status) => status.filter((c) => c.work !== ' ' || conflicted(c)).map((c) => ({ path: c.path, from: null, code: conflicted(c) ? 'U' : c.work }));
+  const stagedOf = (status) => status.filter((c) => !' ?'.includes(c.index) && !conflicted(c)).map((c) => ({ path: c.path, from: c.from, code: c.index }));
+
+  function diffView(text) {
+    const lines = text.split('\n');
+    if (lines[lines.length - 1] === '') lines.pop();
+    let inHunk = false;
+    return lines.map((line) => {
+      if (line.startsWith('diff ')) inHunk = false;
+      if (line.startsWith('@@')) { inHunk = true; return h('div', { class: 'hunk' }, line); }
+      const kind = !inHunk ? 'meta' : line[0] === '+' ? 'add' : line[0] === '-' ? 'del' : '';
+      return h('div', { class: kind }, line || ' ');
+    });
+  }
+
+  // Liste, in der man mit Klick (auch mit Strg/Umschalt) und Pfeiltasten auswählt.
+  function picker(cls, label, onPick, onRun) {
+    const el = h('div', { class: cls, tabindex: '0', role: 'listbox', 'data-i18n-aria': label });
+    const state = { el, keys: [], sel: new Set(), cur: null };
+    const mark = () => [...el.children].forEach((row) => {
+      const on = state.sel.has(row.dataset.key);
+      row.classList.toggle('sel', on); row.setAttribute('aria-selected', String(on));
+    });
+    state.select = (key, e) => {
+      if (e?.shiftKey && state.cur !== null) {
+        const [a, b] = [state.keys.indexOf(state.cur), state.keys.indexOf(key)].sort((x, y) => x - y);
+        state.sel = new Set(state.keys.slice(a, b + 1));
+      } else if (e && mod(e)) { if (!state.sel.delete(key)) state.sel.add(key); state.cur = key; } else { state.sel = new Set([key]); state.cur = key; }
+      mark(); onPick(key);
+    };
+    state.fill = (rows) => {
+      state.keys = rows.map((r) => r.dataset.key);
+      state.sel = new Set([...state.sel].filter((k) => state.keys.includes(k)));
+      if (!state.keys.includes(state.cur)) state.cur = null;
+      el.replaceChildren(...rows); mark();
+    };
+    state.clear = () => { state.sel.clear(); state.cur = null; mark(); };
+    state.reveal = (key) => el.children[state.keys.indexOf(key)]?.scrollIntoView({ block: 'nearest' });
+    el.addEventListener('click', (e) => { const row = e.target.closest('[data-key]'); if (row) state.select(row.dataset.key, e); });
+    el.addEventListener('dblclick', (e) => { const row = e.target.closest('[data-key]'); if (row) onRun?.(row.dataset.key); });
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && state.cur !== null) { e.preventDefault(); onRun?.(state.cur); return; }
+      if (mod(e) && e.key === 'a') { e.preventDefault(); state.sel = new Set(state.keys); mark(); return; }
+      const step = { ArrowDown: 1, ArrowUp: -1, Home: -1e9, End: 1e9 }[e.key];
+      if (!step || !state.keys.length) return;
+      e.preventDefault();
+      const i = Math.max(0, Math.min(state.keys.length - 1, state.keys.indexOf(state.cur) + step));
+      state.select(state.keys[i], e.shiftKey ? e : null); state.reveal(state.keys[i]);
+    });
+    return state;
+  }
+
+  const fileRow = (f) => h('div', { class: 'git-file', role: 'option', 'data-key': f.path, title: f.from ? `${f.from} → ${f.path}` : f.path },
+    h('b', { class: `code c${f.code === '?' ? 'A' : f.code}` }, f.code), h('span', {}, f.from ? `${f.from} → ${f.path}` : f.path));
+
+  function create(dir) {
+    let repo = null; let error = ''; let busy = ''; let token = 0; let detailToken = 0; let diffToken = 0;
+    let selected = null; // Hash, 'work' oder 'index'
+    let details = null; let files = []; let committing = false; let tab = 'diff'; let side = true; let attached = false;
+    const closed = new Set(['tags']);
+
+    const button = (icon, key, run, label) => {
+      const b = iconBtn(icon, key, run, label === undefined ? 'ib' : 'git-btn');
+      if (label !== undefined) b.append(h('span', {}, label));
+      return b;
+    };
+    const branchName = h('strong', { class: 'git-branch' });
+    const toolbar = h('div', { class: 'git-toolbar' });
+    const note = h('p', { class: 'git-note', role: 'status' });
+    const sideBox = h('div', { class: 'git-side' });
+    const empty = h('div', { class: 'empty' });
+
+    // ---------- Verlauf ----------
+    const revs = picker('git-revs', 'git.history', (key) => showRevision(key));
+    const info = h('div', { class: 'git-info' });
+    const changed = picker('git-files', 'git.tabDiff', () => showDiff());
+    const diff = h('div', { class: 'git-diff', tabindex: '0' });
+    const tabs = h('div', { class: 'git-tabs', role: 'tablist' });
+    const bottom = h('div', { class: 'git-bottom' }, tabs, info, changed.el, diff);
+    const grip = h('div', { class: 'git-grip' });
+    const history = h('div', { class: 'git-main' }, revs.el, grip, bottom);
+    grip.addEventListener('pointerdown', (e) => grip.setPointerCapture(e.pointerId));
+    grip.addEventListener('pointermove', (e) => {
+      if (!grip.hasPointerCapture(e.pointerId)) return;
+      const all = history.getBoundingClientRect();
+      bottom.style.flexBasis = `${Math.min(80, Math.max(20, (all.bottom - e.clientY) / all.height * 100))}%`;
+    });
+
+    // ---------- Commit-Ansicht ----------
+    const unstaged = picker('git-files', 'git.unstaged', () => pickChange(unstaged, staged), (path) => stage([path]));
+    const staged = picker('git-files', 'git.staged', () => pickChange(staged, unstaged), (path) => unstage([path]));
+    const message = h('textarea', { rows: '4', spellcheck: 'true', placeholder: tr('git.message'), 'aria-label': tr('git.message'), oninput: () => commitState() });
+    const amend = h('input', { type: 'checkbox', onchange: async () => {
+      commitState();
+      if (!amend.checked || message.value.trim() || !repo?.head) return;
+      try { const d = await api.git.details(repo.root, repo.head); if (amend.checked && !message.value) message.value = d.message; } catch (e) { showError(tr('git.failed'), e); }
+      commitState();
+    } });
+    const commitDiff = h('div', { class: 'git-diff', tabindex: '0' });
+    const unstagedHead = h('div', { class: 'git-head' }); const stagedHead = h('div', { class: 'git-head' });
+    const amendLabel = h('span'); const commitBtn = h('button', { class: 'primary', onclick: () => commit(false) });
+    const pushBtn = h('button', { onclick: () => commit(true) });
+    const commitBox = h('div', { class: 'git-commit' },
+      h('div', { class: 'git-changes' }, unstagedHead, unstaged.el, stagedHead, staged.el),
+      h('div', { class: 'git-compose' }, commitDiff, message,
+        h('div', { class: 'git-commit-bar' }, h('label', { class: 'check' }, amend, amendLabel), pushBtn, commitBtn)));
+
+    const body = h('div', { class: 'git-body' }, sideBox, history, commitBox, empty);
+    const el = h('div', { class: 'git' }, toolbar, note, body);
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'F5') { e.preventDefault(); e.stopPropagation(); reload(); }
+      else if (committing && mod(e) && e.key === 'Enter') { e.preventDefault(); if (!commitBtn.disabled) commit(false); }
+    });
+
+    // ---------- Laden ----------
+    async function reload() {
+      const mine = ++token;
+      try {
+        const data = await api.git.load(repo?.root || dir);
+        if (mine !== token) return;
+        repo = data; error = '';
+      } catch (e) {
+        if (mine !== token) return;
+        repo = null; error = e.message;
+      }
+      draw();
+    }
+
+    async function act(action, doing) {
+      if (busy || !repo) return false;
+      busy = doing || tr('git.running'); drawToolbar(); commitState();
+      let ok = true;
+      try { await api.git.act(repo.root, action); } catch (e) { ok = false; showError(tr('git.failed'), e); }
+      await reload();
+      busy = ''; drawToolbar(); commitState();
+      return ok;
+    }
+
+    // ---------- Aktionen ----------
+    const changes = (picked, list) => list.filter((f) => picked.includes(f.path)).flatMap((f) => (f.from ? [f.from, f.path] : [f.path]));
+    function stage(paths) { if (paths.length) act({ op: 'stage', paths }); }
+    function unstage(picked) { const paths = changes(picked, stagedOf(repo.status)); if (paths.length) act({ op: 'unstage', paths }); }
+    async function commit(push) {
+      if (!(await act({ op: 'commit', message: message.value, amend: amend.checked }))) return;
+      message.value = ''; amend.checked = false;
+      if (push) await act({ op: 'push' }, `${tr('git.push')} …`);
+      if (repo && !repo.status.length) committing = false;
+      selected = null; draw();
+    }
+    async function push() {
+      const ok = await ask({ title: tr('git.pushAsk', repo.branch), body: repo.upstream || tr('git.pushNew'), buttons: [{ label: tr('git.push'), value: 'ok', kind: 'primary' }] });
+      if (ok === 'ok') act({ op: 'push' }, `${tr('git.push')} …`);
+    }
+    async function newBranch(at, label) {
+      const name = await ask({ title: tr('git.newBranchAt', label), input: '', buttons: [{ label: tr('files.create'), value: 'ok', kind: 'primary' }] });
+      if (name?.trim()) act({ op: 'branch', name: name.trim(), at });
+    }
+    async function confirmed(title, label, action) {
+      if (await ask({ title, buttons: [{ label, value: 'ok', kind: 'danger' }] }) === 'ok') act(action);
+    }
+    // Zum Zweig einer Gegenstelle gehört ein lokaler gleichen Namens; fehlt er, wird er angelegt.
+    function checkoutRemote(name) {
+      const remote = repo.remotes.find((r) => name.startsWith(`${r}/`));
+      const local = remote ? name.slice(remote.length + 1) : name;
+      act(repo.refs.some((r) => r.kind === 'head' && r.name === local) ? { op: 'checkout', name: local } : { op: 'track', name });
+    }
+    const checkoutRef = (ref) => (ref.kind === 'remote' ? checkoutRemote(ref.name) : act({ op: 'checkout', name: ref.kind === 'tag' ? `refs/tags/${ref.name}` : ref.name }));
+
+    function refItems(ref) {
+      return [
+        { label: tr('git.checkout', ref.name), disabled: ref.kind === 'head' && ref.name === repo.branch, run: () => checkoutRef(ref) },
+        { label: tr('git.newBranch'), run: () => newBranch(ref.hash, ref.name) },
+        ...(ref.kind === 'head' ? [{ label: tr('git.deleteBranch'), disabled: ref.name === repo.branch, run: () => confirmed(tr('git.deleteAsk', ref.name), tr('files.delete'), { op: 'delete_branch', name: ref.name }) }] : []),
+        { label: tr('git.copyName'), run: () => api.copyText(ref.name) },
+      ];
+    }
+    revs.el.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      const key = e.target.closest('[data-key]')?.dataset.key;
+      if (!key || key === 'work' || key === 'index') return;
+      revs.select(key);
+      const short = key.slice(0, 8);
+      openMenu(e.clientX, e.clientY, [
+        ...repo.refs.filter((r) => r.hash === key).map((r) => ({ label: tr('git.checkout', r.name), disabled: r.kind === 'head' && r.name === repo.branch, run: () => checkoutRef(r) })),
+        { label: tr('git.checkout', short), run: () => act({ op: 'checkout', name: key }) },
+        { label: tr('git.newBranch'), run: () => newBranch(key, short) }, '-',
+        { label: tr('git.copyHash'), run: () => api.copyText(key) },
+      ]);
+    });
+
+    // ---------- Anzeigen ----------
+    function drawToolbar() {
+      const off = !repo || Boolean(busy);
+      const count = repo?.status.length || 0;
+      const sideBtn = button('side', 'git.sidebar', () => { side = !side; draw(); });
+      sideBtn.setAttribute('aria-pressed', String(side));
+      sideBtn.disabled = committing;
+      const commitTool = committing
+        ? button('back', 'git.history', () => { committing = false; draw(); }, tr('git.history'))
+        : button('commit', 'git.commit', () => { committing = true; draw(); unstaged.el.focus(); }, `${tr('git.commit')} (${count})`);
+      const pull = button('pull', 'git.pull', () => act({ op: 'pull' }, `${tr('git.pull')} …`), repo?.behind ? String(repo.behind) : '');
+      const pushTool = button('push', 'git.push', push, repo?.ahead ? String(repo.ahead) : '');
+      const fetch = button('fetch', 'git.fetch', () => act({ op: 'fetch' }, `${tr('git.fetch')} …`));
+      const stash = button('stash', 'git.stash', () => act({ op: 'stash' }));
+      commitTool.disabled = off; pull.disabled = off || !repo.upstream; pushTool.disabled = off || !repo.branch || !repo.remotes.length || !repo.head;
+      fetch.disabled = off || !repo.remotes.length; stash.disabled = off || !count || !repo.head;
+      branchName.textContent = repo ? repo.branch || `${tr('git.detached')} ${repo.head.slice(0, 8)}` : '';
+      branchName.title = repo ? repo.root : dir;
+      toolbar.replaceChildren(sideBtn, button('reload', 'git.refresh', reload), branchName, commitTool, pull, pushTool, fetch, stash);
+      note.textContent = busy || (repo?.truncated && !committing ? tr('git.truncated', repo.commits.length) : '');
+      note.hidden = !note.textContent;
+    }
+
+    function drawSide() {
+      const section = (id, items) => [
+        h('button', { class: 'git-section', 'aria-expanded': String(!closed.has(id)), onclick: () => { if (!closed.delete(id)) closed.add(id); drawSide(); } }, `${closed.has(id) ? '▸' : '▾'} ${tr(`git.${id}`)} (${items.length})`),
+        ...(closed.has(id) ? [] : items),
+      ];
+      const item = (label, title, current, pick, run, menu) => h('button', {
+        class: `git-ref${current ? ' current' : ''}`, title, onclick: pick, ondblclick: run,
+        oncontextmenu: (e) => { e.preventDefault(); openMenu(e.clientX, e.clientY, menu()); },
+      }, label);
+      const refs = (kind) => repo.refs.filter((r) => r.kind === kind).map((r) => item(r.name, r.name, kind === 'head' && r.name === repo.branch, () => jump(r.hash), () => checkoutRef(r), () => refItems(r)));
+      const scroll = sideBox.scrollTop;
+      sideBox.replaceChildren(...[
+        ...section('branches', refs('head')), ...section('remotes', refs('remote')), ...section('tags', refs('tag')),
+        ...section('stashes', repo.stashes.map((s) => item(s.subject, `${s.name}: ${s.subject}`, false,
+          () => { committing = false; draw(); revs.clear(); showRevision(s.hash); }, () => act({ op: 'stash_apply', name: s.name }), () => [
+            { label: tr('git.apply'), run: () => act({ op: 'stash_apply', name: s.name }) },
+            { label: tr('git.pop'), run: () => act({ op: 'stash_pop', name: s.name }) },
+            { label: tr('git.drop'), run: () => confirmed(tr('git.dropAsk', s.subject), tr('git.drop'), { op: 'stash_drop', name: s.name }) },
+          ]))),
+      ]);
+      sideBox.scrollTop = scroll;
+    }
+
+    function jump(hash) {
+      if (!revs.keys.includes(hash)) { toast(tr('git.notListed')); return; }
+      if (committing) { committing = false; draw(); }
+      revs.select(hash); revs.reveal(hash);
+    }
+
+    function drawRevisions() {
+      const work = unstagedOf(repo.status); const index = stagedOf(repo.status);
+      const artificial = [];
+      if (work.length) artificial.push({ hash: 'work', parents: index.length ? ['index'] : [repo.head].filter(Boolean), subject: `${tr('git.workdir')} (${work.length})` });
+      if (index.length) artificial.push({ hash: 'index', parents: [repo.head].filter(Boolean), subject: `${tr('git.index')} (${index.length})` });
+      const all = [...artificial, ...repo.commits];
+      const rows = layout(all);
+      const width = Math.min(10, rows.reduce((n, r) => Math.max(n, r.width), 1));
+      const scroll = revs.el.scrollTop;
+      revs.fill(all.map((c, i) => {
+        const fake = i < artificial.length;
+        const marks = repo.refs.filter((r) => r.hash === c.hash).map((r) => h('span', { class: `git-mark ${r.kind}${r.kind === 'head' && r.name === repo.branch ? ' current' : ''}` }, r.name));
+        if (c.hash === repo.head && !repo.branch) marks.unshift(h('span', { class: 'git-mark head current' }, 'HEAD'));
+        return h('div', { class: `git-rev${fake ? ' artificial' : ''}${c.hash === repo.head ? ' at-head' : ''}`, role: 'option', 'data-key': c.hash, title: c.subject },
+          graph(rows[i], width, fake), h('span', { class: 'subject' }, marks, c.subject),
+          h('span', { class: 'author' }, c.author || ''), h('span', { class: 'date' }, fake ? '' : date(c.time)), h('span', { class: 'id' }, fake ? '' : c.hash.slice(0, 8)));
+      }));
+      revs.el.scrollTop = scroll;
+    }
+
+    async function showRevision(key) {
+      const mine = ++detailToken;
+      selected = key; details = null;
+      if (key === 'work' || key === 'index') {
+        files = key === 'work' ? unstagedOf(repo.status) : stagedOf(repo.status);
+      } else {
+        try {
+          const d = await api.git.details(repo.root, key);
+          if (mine !== detailToken) return;
+          details = d; files = d.files.map((f) => ({ path: f.path, from: f.from, code: f.index }));
+        } catch (e) { if (mine !== detailToken) return; files = []; showError(tr('git.failed'), e); }
+      }
+      changed.fill(files.map(fileRow));
+      if (!changed.cur && files.length) changed.select(files[0].path); else showDiff();
+      drawDetails();
+    }
+
+    function drawDetails() {
+      tabs.replaceChildren(...['commit', 'diff'].map((id) => h('button', { role: 'tab', 'aria-selected': String(tab === id), onclick: () => { tab = id; drawDetails(); } },
+        id === 'commit' ? tr('git.tabCommit') : `${tr('git.tabDiff')} (${files.length})`)));
+      info.hidden = tab !== 'commit'; changed.el.hidden = tab !== 'diff'; diff.hidden = tab !== 'diff';
+      const d = details;
+      const line = (key, value) => [h('dt', {}, tr(key)), h('dd', {}, value)];
+      info.replaceChildren(...(d ? [
+        h('dl', {},
+          line('git.author', `${d.author} <${d.email}>`), line('git.date', date(d.time)),
+          d.committer !== d.author ? line('git.committer', `${d.committer}, ${date(d.commit_time)}`) : [],
+          line('git.id', d.hash),
+          d.parents.length ? line('git.parents', d.parents.map((p) => h('button', { class: 'git-link', onclick: () => jump(p) }, p.slice(0, 8)))) : []),
+        h('pre', {}, d.message),
+      ] : []));
+    }
+
+    // target beschreibt, welche Änderung gemeint ist (siehe git::Target).
+    async function loadDiff(box, target) {
+      const mine = ++diffToken;
+      if (!target) { box.replaceChildren(); return; }
+      let text;
+      try { text = await api.git.diff(repo.root, target); } catch (e) { text = tr(e.message); }
+      if (mine !== diffToken) return;
+      box.replaceChildren(...(text ? diffView(text) : [h('div', { class: 'meta' }, tr('git.noDiff'))]));
+      box.scrollTop = 0;
+    }
+    const targetOf = (kind, f) => (kind === 'work' ? { kind, path: f.path, untracked: f.code === '?' } : { kind, path: f.path, from: f.from });
+    function showDiff() {
+      const f = files.find((x) => x.path === changed.cur);
+      if (!f) return loadDiff(diff, null);
+      return loadDiff(diff, selected === 'work' || selected === 'index' ? targetOf(selected, f) : { kind: 'commit', hash: selected, path: f.path, from: f.from });
+    }
+
+    function pickChange(list, otherList) { otherList.clear(); showChange(list); }
+    function showChange(list) {
+      const work = list === unstaged;
+      const f = (work ? unstagedOf : stagedOf)(repo.status).find((x) => x.path === list.cur);
+      loadDiff(commitDiff, f && targetOf(work ? 'work' : 'index', f));
+    }
+
+    function commitState() {
+      const ready = repo && !busy && message.value.trim() && (stagedOf(repo.status).length || amend.checked);
+      commitBtn.disabled = !ready;
+      pushBtn.disabled = !ready || !repo.branch || !repo.remotes.length || amend.checked;
+    }
+
+    function drawCommit() {
+      const work = unstagedOf(repo.status); const index = stagedOf(repo.status);
+      const head = (key, list, icon, one, onOne, all, onAll) => {
+        const a = button(icon, one, onOne, tr(one)); const b = button(icon, all, onAll, tr(all));
+        a.disabled = b.disabled = !list.length;
+        return [h('strong', {}, `${tr(key)} (${list.length})`), a, b];
+      };
+      unstaged.fill(work.map(fileRow)); staged.fill(index.map(fileRow));
+      unstagedHead.replaceChildren(...head('git.unstaged', work, 'pull', 'git.stage', () => stage([...unstaged.sel]), 'git.stageAll', () => stage(work.map((f) => f.path))));
+      stagedHead.replaceChildren(...head('git.staged', index, 'push', 'git.unstage', () => unstage([...staged.sel]), 'git.unstageAll', () => unstage(index.map((f) => f.path))));
+      amend.disabled = !repo.head; amendLabel.textContent = tr('git.amend');
+      commitBtn.textContent = tr('git.commit'); pushBtn.textContent = tr('git.commitPush');
+      message.placeholder = tr('git.message');
+      commitState();
+      const list = staged.cur ? staged : unstaged;
+      if (!list.cur && list.keys.length) list.select(list.keys[0]); else showChange(list);
+    }
+
+    function draw() {
+      translate(el);
+      drawToolbar();
+      empty.hidden = Boolean(repo); empty.textContent = error ? tr(error) : tr('preview.loading');
+      sideBox.hidden = !repo || !side || committing; history.hidden = !repo || committing; commitBox.hidden = !repo || !committing;
+      if (!repo) return;
+      drawSide();
+      if (committing) { drawCommit(); return; }
+      drawRevisions();
+      // Arbeitsverzeichnis und Index ändern sich; verschwundene Zeilen weichen dem HEAD.
+      const key = selected && (revs.keys.includes(selected) || repo.stashes.some((s) => s.hash === selected)) ? selected : revs.keys.includes('work') ? 'work' : revs.keys.includes('index') ? 'index' : repo.head;
+      if (!key) { selected = null; details = null; files = []; changed.fill([]); drawDetails(); loadDiff(diff, null); return; }
+      if (revs.keys.includes(key)) { revs.sel = new Set(); revs.select(key); } else showRevision(key);
+    }
+
+    const view = {
+      kind: 'git',
+      attach(parent) {
+        if (el.parentNode === parent) return;
+        parent.replaceChildren(el);
+        if (!attached) { attached = true; draw(); }
+        reload();
+      },
+      focus: () => (repo ? (committing ? unstaged.el : revs.el) : el.querySelector('button'))?.focus(),
+      dispose() { token++; views.delete(view); el.remove(); },
+      redraw() { if (attached) draw(); },
+      // Nach dem Wechsel aus einem anderen Programm kann sich alles geändert haben.
+      wake() { if (el.offsetParent && !busy) reload(); },
+    };
+    views.add(view);
+    return view;
+  }
+
+  document.addEventListener('lang', () => views.forEach((v) => v.redraw()));
+  window.addEventListener('focus', () => views.forEach((v) => v.wake()));
+  window.gitView = { create };
+})();

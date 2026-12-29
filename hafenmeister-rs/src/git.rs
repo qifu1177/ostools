@@ -1,0 +1,424 @@
+//! Git-Ansicht: ruft das installierte `git` auf und bereitet dessen Ausgabe auf.
+use crate::msg;
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+use std::process::{Command, Output, Stdio};
+
+/// So viele Revisionen zeigt der Verlauf höchstens.
+const MAX_COMMITS: usize = 1000;
+/// Längere Diffs werden abgeschnitten, sonst stockt die Oberfläche.
+const MAX_DIFF: usize = 400_000;
+
+#[derive(Serialize, Debug)]
+pub struct Repo {
+    pub root: String,
+    /// Leer bei losgelöstem HEAD.
+    pub branch: String,
+    /// Leer, solange es noch keinen Commit gibt.
+    pub head: String,
+    pub upstream: String,
+    pub ahead: u32,
+    pub behind: u32,
+    pub refs: Vec<Ref>,
+    pub remotes: Vec<String>,
+    pub stashes: Vec<Stash>,
+    pub status: Vec<Change>,
+    pub commits: Vec<Commit>,
+    pub truncated: bool,
+}
+
+#[derive(Serialize, Debug)]
+pub struct Ref {
+    /// "head", "remote" oder "tag"
+    pub kind: &'static str,
+    pub name: String,
+    pub hash: String,
+}
+
+#[derive(Serialize, Debug)]
+pub struct Stash {
+    pub name: String,
+    pub hash: String,
+    pub subject: String,
+}
+
+/// Ein geänderter Eintrag. `index` und `work` sind die Kennbuchstaben von `git status`.
+#[derive(Serialize, Debug, Clone)]
+pub struct Change {
+    pub path: String,
+    /// Früherer Name bei Umbenennungen
+    pub from: Option<String>,
+    pub index: char,
+    pub work: char,
+}
+
+#[derive(Serialize, Debug)]
+pub struct Commit {
+    pub hash: String,
+    pub parents: Vec<String>,
+    pub author: String,
+    pub time: i64,
+    pub subject: String,
+}
+
+#[derive(Serialize, Debug)]
+pub struct Details {
+    pub hash: String,
+    pub parents: Vec<String>,
+    pub author: String,
+    pub email: String,
+    pub time: i64,
+    pub committer: String,
+    pub commit_time: i64,
+    pub message: String,
+    pub files: Vec<Change>,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Target {
+    /// Änderung einer Datei in einem Commit (gegen den ersten Elternteil)
+    Commit { hash: String, path: String, from: Option<String> },
+    /// Vorgemerkte Änderung
+    Index { path: String, from: Option<String> },
+    /// Noch nicht vorgemerkte Änderung
+    Work { path: String, untracked: bool },
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum Action {
+    Stage { paths: Vec<String> },
+    Unstage { paths: Vec<String> },
+    Commit { message: String, amend: bool },
+    Checkout { name: String },
+    /// Zweig der Gegenstelle als lokalen Zweig auschecken
+    Track { name: String },
+    Branch { name: String, at: String },
+    DeleteBranch { name: String },
+    Fetch,
+    Pull,
+    Push,
+    Stash,
+    StashApply { name: String },
+    StashPop { name: String },
+    StashDrop { name: String },
+}
+
+fn command(dir: &str) -> Command {
+    let mut cmd = Command::new("git");
+    cmd.current_dir(dir)
+        // Das bloße Ansehen soll weder den Dateiwächter aus den Einstellungen des Repositorys noch gpg starten.
+        .args(["-c", "core.fsmonitor=false", "-c", "log.showSignature=false", "-c", "core.quotepath=false"])
+        // Ohne Terminal darf git nicht auf eine Eingabe warten.
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .stdin(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    cmd
+}
+
+fn output(dir: &str, args: &[&str]) -> Result<Output, String> {
+    if !Path::new(dir).is_absolute() || !Path::new(dir).is_dir() {
+        return Err(msg("err.git_dir", &[dir]));
+    }
+    command(dir).args(args).output().map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => msg("err.git_missing", &[]),
+        _ => msg("err.git", &[&e.to_string()]),
+    })
+}
+
+fn failure(out: &Output) -> String {
+    let text = [&out.stderr, &out.stdout].map(|b| String::from_utf8_lossy(b).trim().to_string());
+    msg("err.git", &[text.iter().find(|t| !t.is_empty()).map_or("", String::as_str)])
+}
+
+fn git(dir: &str, args: &[&str]) -> Result<String, String> {
+    let out = output(dir, args)?;
+    if !out.status.success() {
+        return Err(failure(&out));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Liest den ganzen Zustand des Repositorys, in dem `dir` liegt.
+pub fn load(dir: &str) -> Result<Repo, String> {
+    let top = output(dir, &["rev-parse", "--show-toplevel"])?;
+    if !top.status.success() {
+        // Alles andere (z. B. „dubious ownership“) soll der Benutzer im Wortlaut sehen.
+        let why = String::from_utf8_lossy(&top.stderr).to_lowercase();
+        return Err(if why.contains("not a git repository") || why.contains("kein git-repository") { msg("err.git_norepo", &[dir]) } else { failure(&top) });
+    }
+    let root = String::from_utf8_lossy(&top.stdout).trim_end_matches(['\r', '\n']).to_string();
+
+    let head = output(&root, &["rev-parse", "--verify", "-q", "HEAD"])?;
+    let head = String::from_utf8_lossy(&head.stdout).trim().to_string();
+    let branch = output(&root, &["symbolic-ref", "--short", "-q", "HEAD"])?;
+    let branch = String::from_utf8_lossy(&branch.stdout).trim().to_string();
+
+    let refs = parse_refs(&git(&root, &["for-each-ref", "--format=%(refname)%00%(objectname)%00%(*objectname)", "refs/heads", "refs/remotes", "refs/tags"])?);
+    let remotes = git(&root, &["remote"])?.lines().map(str::to_string).collect();
+    let stashes = git(&root, &["stash", "list", "--format=%gd%x00%H%x00%gs"])?
+        .lines()
+        .filter_map(|l| {
+            let mut f = l.split('\0');
+            Some(Stash { name: f.next()?.into(), hash: f.next()?.into(), subject: f.next()?.into() })
+        })
+        .collect();
+    let status = parse_status(&git(&root, &["status", "--porcelain=v1", "-z", "--untracked-files=all"])?);
+
+    // Ohne upstream scheitert rev-list; dann bleibt alles leer.
+    let out = output(&root, &["rev-parse", "--abbrev-ref", "@{upstream}"])?;
+    let upstream = if out.status.success() { String::from_utf8_lossy(&out.stdout).trim().to_string() } else { String::new() };
+    let (mut ahead, mut behind) = (0, 0);
+    if !upstream.is_empty() {
+        let count = git(&root, &["rev-list", "--left-right", "--count", "HEAD...@{upstream}"])?;
+        let mut n = count.split_whitespace().map(|n| n.parse().unwrap_or(0));
+        (ahead, behind) = (n.next().unwrap_or(0), n.next().unwrap_or(0));
+    }
+
+    let limit = format!("--max-count={}", MAX_COMMITS + 1);
+    let mut args = vec!["log", "-z", "--date-order", &limit, "--format=%H%x1f%P%x1f%an%x1f%at%x1f%s", "--branches", "--tags", "--remotes"];
+    if !head.is_empty() {
+        args.push("HEAD");
+    }
+    args.push("--");
+    let mut commits = parse_log(&git(&root, &args)?);
+    let truncated = commits.len() > MAX_COMMITS;
+    commits.truncate(MAX_COMMITS);
+
+    Ok(Repo { root, branch, head, upstream, ahead, behind, refs, remotes, stashes, status, commits, truncated })
+}
+
+fn parse_refs(text: &str) -> Vec<Ref> {
+    text.lines()
+        .filter_map(|line| {
+            let mut f = line.split('\0');
+            let (full, object, peeled) = (f.next()?, f.next()?, f.next()?);
+            let (kind, name) = if let Some(n) = full.strip_prefix("refs/heads/") {
+                ("head", n)
+            } else if let Some(n) = full.strip_prefix("refs/remotes/") {
+                ("remote", n)
+            } else {
+                ("tag", full.strip_prefix("refs/tags/")?)
+            };
+            // origin/HEAD ist nur ein Verweis auf einen anderen Zweig.
+            if kind == "remote" && name.ends_with("/HEAD") {
+                return None;
+            }
+            // Annotierte Tags zeigen auf ein Tag-Objekt; gebraucht wird der Commit dahinter.
+            let hash = if peeled.is_empty() { object } else { peeled };
+            Some(Ref { kind, name: name.into(), hash: hash.into() })
+        })
+        .collect()
+}
+
+/// Ausgabe von `git status --porcelain=v1 -z`.
+pub fn parse_status(text: &str) -> Vec<Change> {
+    let mut fields = text.split('\0');
+    let mut list = Vec::new();
+    while let Some(f) = fields.next() {
+        let mut chars = f.chars();
+        let (Some(index), Some(work), Some(' ')) = (chars.next(), chars.next(), chars.next()) else { continue };
+        // Bei Umbenennungen folgt der alte Name als eigenes Feld.
+        let from = [index, work].iter().any(|c| matches!(c, 'R' | 'C')).then(|| fields.next().map(str::to_string)).flatten();
+        list.push(Change { path: chars.as_str().into(), from, index, work });
+    }
+    list
+}
+
+fn parse_log(text: &str) -> Vec<Commit> {
+    text.split('\0')
+        .filter_map(|record| {
+            let mut f = record.splitn(5, '\u{1f}');
+            Some(Commit {
+                hash: f.next().filter(|h| !h.is_empty())?.into(),
+                parents: f.next()?.split_whitespace().map(str::to_string).collect(),
+                author: f.next()?.into(),
+                time: f.next()?.parse().ok()?,
+                subject: f.next()?.into(),
+            })
+        })
+        .collect()
+}
+
+fn check_hash(hash: &str) -> Result<(), String> {
+    if hash.len() >= 4 && hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Ok(())
+    } else {
+        Err(msg("err.git_name", &[hash]))
+    }
+}
+
+/// Ein Name, der mit „-“ beginnt, läse git als Option.
+fn check_name(name: &str) -> Result<(), String> {
+    if name.is_empty() || name.starts_with('-') || name.contains('\0') {
+        Err(msg("err.git_name", &[name]))
+    } else {
+        Ok(())
+    }
+}
+
+fn parents(root: &str, hash: &str) -> Result<Vec<String>, String> {
+    check_hash(hash)?;
+    Ok(git(root, &["show", "--no-patch", "--format=%P", hash, "--"])?.split_whitespace().map(str::to_string).collect())
+}
+
+pub fn details(root: &str, hash: &str) -> Result<Details, String> {
+    check_hash(hash)?;
+    let text = git(root, &["show", "--no-patch", "--format=%H%x00%P%x00%an%x00%ae%x00%at%x00%cn%x00%ct%x00%B", hash, "--"])?;
+    let mut f = text.splitn(8, '\0').map(str::to_string);
+    let mut next = || f.next().unwrap_or_default();
+    let hash = next();
+    let parents: Vec<String> = next().split_whitespace().map(str::to_string).collect();
+    let (author, email, time) = (next(), next(), next().parse().unwrap_or(0));
+    let (committer, commit_time) = (next(), next().parse().unwrap_or(0));
+    let message = next().trim_end().to_string();
+
+    let mut args = vec!["diff-tree", "-r", "-z", "-M", "--name-status", "--no-commit-id"];
+    match parents.first() {
+        Some(p) => args.extend([p.as_str(), &hash]),
+        None => args.extend(["--root", &hash]),
+    }
+    args.push("--");
+    let list = git(root, &args)?;
+    let mut fields = list.split('\0');
+    let mut files = Vec::new();
+    while let Some(code) = fields.next().and_then(|c| c.chars().next()) {
+        let from = matches!(code, 'R' | 'C').then(|| fields.next().unwrap_or_default().to_string());
+        let Some(path) = fields.next() else { break };
+        files.push(Change { path: path.into(), from, index: code, work: ' ' });
+    }
+    Ok(Details { hash, parents, author, email, time, committer, commit_time, message, files })
+}
+
+pub fn diff(root: &str, target: &Target) -> Result<String, String> {
+    // Externe Diff-Programme und Filter aus den Einstellungen des Repositorys bleiben außen vor.
+    let mut args = vec!["diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M"];
+    let parent;
+    let (path, from) = match target {
+        Target::Commit { hash, path, from } => {
+            parent = parents(root, hash)?.into_iter().next();
+            match &parent {
+                Some(p) => args.extend([p.as_str(), hash]),
+                None => args.splice(0..1, ["diff-tree", "-p", "--root", "--no-commit-id"]).for_each(drop),
+            }
+            if parent.is_none() {
+                args.push(hash);
+            }
+            (path, from.as_ref())
+        }
+        Target::Index { path, from } => {
+            args.push("--cached");
+            (path, from.as_ref())
+        }
+        Target::Work { path, untracked } => {
+            if *untracked {
+                args.extend(["--no-index", "--", "/dev/null", path]);
+                // --no-index meldet Unterschiede mit dem Rückgabewert 1.
+                let out = output(root, &args)?;
+                return match out.status.code() {
+                    Some(0 | 1) => Ok(cut(String::from_utf8_lossy(&out.stdout).into_owned())),
+                    _ => Err(failure(&out)),
+                };
+            }
+            (path, None)
+        }
+    };
+    args.push("--");
+    args.extend(from.map(String::as_str));
+    args.push(path);
+    // Ein Dateiname wie „*.txt“ ist kein Muster.
+    args.insert(0, "--literal-pathspecs");
+    Ok(cut(git(root, &args)?))
+}
+
+fn cut(mut text: String) -> String {
+    if text.len() > MAX_DIFF {
+        let mut end = MAX_DIFF;
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        text.truncate(end);
+        text.push_str("\n…");
+    }
+    text
+}
+
+/// Führt eine Aktion aus, die das Repository verändert.
+pub fn act(root: &str, action: &Action) -> Result<(), String> {
+    let with_paths = |head: &[&str], paths: &[String]| -> Result<(), String> {
+        // Ohne Pfade wirkten die Befehle auf alles.
+        if paths.is_empty() {
+            return Ok(());
+        }
+        // Nur hier, wo Pfade folgen: „stash --include-untracked“ ließe mit dieser Option die neuen Dateien liegen.
+        let mut args = vec!["--literal-pathspecs"];
+        args.extend_from_slice(head);
+        args.push("--");
+        args.extend(paths.iter().map(String::as_str));
+        git(root, &args).map(drop)
+    };
+    let run = |args: &[&str]| git(root, args).map(drop);
+    match action {
+        Action::Stage { paths } => with_paths(&["add", "-A"], paths),
+        Action::Unstage { paths } => with_paths(&["reset", "-q"], paths),
+        Action::Commit { message, amend } => {
+            let mut args = vec!["commit", "-m", message];
+            if *amend {
+                args.push("--amend");
+            }
+            run(&args)
+        }
+        Action::Checkout { name } => {
+            check_name(name)?;
+            run(&["checkout", name, "--"])
+        }
+        Action::Track { name } => {
+            check_name(name)?;
+            run(&["checkout", "--track", name, "--"])
+        }
+        Action::Branch { name, at } => {
+            check_name(name)?;
+            check_name(at)?;
+            run(&["checkout", "-b", name, at, "--"])
+        }
+        // -d statt -D: Nicht zusammengeführte Arbeit geht so nicht verloren.
+        Action::DeleteBranch { name } => {
+            check_name(name)?;
+            run(&["branch", "-d", name])
+        }
+        Action::Fetch => run(&["fetch", "--all", "--prune"]),
+        // Nur vorspulen; ein Merge oder Rebase bleibt eine bewusste Entscheidung im Terminal.
+        Action::Pull => run(&["pull", "--ff-only"]),
+        Action::Push => push(root),
+        Action::Stash => run(&["stash", "push", "--include-untracked"]),
+        Action::StashApply { name } => {
+            check_name(name)?;
+            run(&["stash", "apply", name])
+        }
+        Action::StashPop { name } => {
+            check_name(name)?;
+            run(&["stash", "pop", name])
+        }
+        Action::StashDrop { name } => {
+            check_name(name)?;
+            run(&["stash", "drop", name])
+        }
+    }
+}
+
+fn push(root: &str) -> Result<(), String> {
+    if output(root, &["rev-parse", "--abbrev-ref", "@{upstream}"])?.status.success() {
+        return git(root, &["push"]).map(drop);
+    }
+    // Neuer Zweig: auf origin (sonst die erste Gegenstelle) anlegen und verfolgen.
+    let branch = git(root, &["symbolic-ref", "--short", "HEAD"])?;
+    let remotes = git(root, &["remote"])?;
+    let remote = remotes.lines().find(|r| *r == "origin").or_else(|| remotes.lines().next()).ok_or_else(|| msg("err.git_noremote", &[]))?;
+    git(root, &["push", "-u", remote, branch.trim()]).map(drop)
+}
