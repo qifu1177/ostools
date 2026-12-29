@@ -1,0 +1,7 @@
+pub mod files;
+pub mod net;
+
+/// Sprachneutrale Meldung: Schlüssel und Werte, durch U+001F getrennt. Übersetzt wird in ui/i18n.js.
+pub fn msg(code: &str, args: &[&str]) -> String {
+    std::iter::once(code).chain(args.iter().copied()).collect::<Vec<_>>().join("\u{1f}")
+}

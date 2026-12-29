@@ -1,0 +1,53 @@
+# Hafenmeister (Rust)
+
+Desktop-Tool für Windows, macOS und Linux: Ports überwachen und Dateien in zwei Fenstern verwalten.
+Neubau der Electron-App aus `../hafenmeister` mit Rust und [Tauri 2](https://tauri.app/).
+
+## Starten aus dem Quellcode
+
+Voraussetzung: Rust 1.92 oder neuer. Unter Windows wird WebView2 gebraucht, unter Linux
+die [Tauri-Systempakete](https://tauri.app/start/prerequisites/) (WebKitGTK). Node.js ist nicht nötig.
+
+    cargo run --release
+
+## Tests und Prüfung
+
+    cargo test
+    cargo clippy --all-targets -- -D warnings
+
+## Pakete
+
+`cargo build --release` erzeugt das Programm unter `target/release/`. Installationspakete (.app, .msi, .deb)
+baut die Tauri-CLI; dieser Weg ist noch nicht erprobt:
+
+    cargo install tauri-cli --version '^2'
+    cargo tauri build
+
+## Einstellungen
+
+Die Ansicht „Einstellungen“ bietet die Sprache (wie System, Deutsch, English, 简体中文) und das Farbschema
+(wie System, Hell, Dunkel). Die Wahl wirkt sofort und bleibt nach einem Neustart erhalten. Spricht das System
+keine der drei Sprachen, gilt Englisch.
+
+## Tasten im Bereich Dateien
+
+| Taste | Wirkung |
+|---|---|
+| F5 / F6 | Auswahl ins andere Fenster kopieren / verschieben |
+| F7 / F2 / Entf | Neuer Ordner / Umbenennen / In den Papierkorb |
+| Strg+T / Strg+W / Strg+Tab | Tab öffnen / schließen / wechseln |
+| Tab | Anderes Fenster |
+| Strg+L / Strg+F | Pfad eingeben / filtern |
+| Strg+C, X, V | Kopieren, Ausschneiden, Einfügen (innerhalb der App) |
+| Strg+H | Punktdateien zeigen oder ausblenden |
+| Beim Ablegen Strg / Umschalt | Direkt kopieren / verschieben, ohne Rückfrage |
+
+## Aufbau
+
+- `src/main.rs`: Fenster und Tauri-Commands
+- `src/net.rs`: Ports lesen (netstat/lsof), scannen, Prozesse beenden
+- `src/files.rs`: Ordner lesen, kopieren, verschieben
+- `tests/core.rs`: Tests für `net` und `files`
+- `ui/i18n.js`: alle Texte in drei Sprachen. Das Backend schickt nur Schlüssel (`msg()` in `src/lib.rs`).
+- `ui/`: Oberfläche. `bridge.js` stellt `window.api` bereit, `dnd.js` übernimmt Ziehen und Ablegen.
+  Schrift: Archivo (SIL Open Font License)

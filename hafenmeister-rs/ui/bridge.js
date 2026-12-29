@@ -1,0 +1,48 @@
+'use strict';
+// Stellt window.api in derselben Form bereit wie früher preload.js.
+(() => {
+  const { invoke } = window.__TAURI__.core;
+  const { listen } = window.__TAURI__.event;
+  const platform = /Mac/.test(navigator.platform) ? 'darwin' : /Win/.test(navigator.platform) ? 'win32' : 'linux';
+  const call = async (cmd, args) => {
+    try { return await invoke(cmd, args); } catch (e) { throw new Error(String(e)); }
+  };
+  const on = (ch) => (fn) => listen(ch, (e) => fn(e.payload));
+
+  window.api = {
+    platform,
+    ports: {
+      list: () => call('ports_list'),
+      end: (req) => call('ports_end', { req }),
+      scan: (id, req) => call('ports_scan', { id, req }),
+      onScan: on('scan'),
+    },
+    files: {
+      list: (path) => call('files_list', { path }),
+      places: () => call('files_places'),
+      mkdir: (dir, name) => call('files_mkdir', { dir, name }),
+      rename: (src, name) => call('files_rename', { src, name }),
+      conflicts: (sources, dest) => call('files_conflicts', { sources, dest }),
+      transfer: (id, req) => call('files_transfer', { id, req }),
+      trash: (paths) => call('files_trash', { paths }),
+      open: (path) => call('files_open', { path }),
+      reveal: (path) => call('files_reveal', { path }),
+      watch: (pane, dir) => call('files_watch', { pane, dir }),
+      onTransfer: on('transfer'),
+      onChanged: on('changed'),
+      pathOf: (path) => path, // dnd.js liefert für Dateien von außen schon Pfade
+    },
+    cancel: (id) => call('job_cancel', { id }),
+    setAppearance: (lang, theme) => call('set_appearance', { lang, theme }),
+    copyText: (text) => call('clipboard_write', { text: String(text) }),
+    loadState: () => call('state_load'),
+    saveState: (state) => call('state_save', { state }),
+  };
+
+  document.documentElement.classList.toggle('mac', platform === 'darwin');
+  // Kein Browser-Kontextmenü und kein Neuladen der Oberfläche
+  document.addEventListener('contextmenu', (e) => { if (!e.target.closest('input')) e.preventDefault(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'F5' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'r')) e.preventDefault();
+  });
+})();

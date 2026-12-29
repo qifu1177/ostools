@@ -1,0 +1,23 @@
+{
+  "name": "hafenmeister",
+  "version": "1.0.0",
+  "description": "Ports überwachen und Dateien in zwei Fenstern verwalten",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/core.test.js",
+    "build:win": "electron-packager . Hafenmeister --platform=win32 --arch=x64 --out=dist --overwrite --asar --prune=true --ignore=\"^/(dist|test)\" --icon=ui/icon.ico",
+    "build:mac": "electron-packager . Hafenmeister --platform=darwin --arch=arm64 --out=dist --overwrite --asar --prune=true --ignore=\"^/(dist|test)\" ",
+    "build:linux": "electron-packager . Hafenmeister --platform=linux --arch=x64 --out=dist --overwrite --asar --prune=true --ignore=\"^/(dist|test)\" "
+  },
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "@fontsource-variable/archivo": "^6.0.1",
+    "electron": "^45.8.2",
+    "playwright-core": "^1.66.1"
+  },
+  "productName": "Hafenmeister",
+  "private": true
+}

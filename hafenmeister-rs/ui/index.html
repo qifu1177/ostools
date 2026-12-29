@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost">
+<title>Hafenmeister</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="titlebar" data-tauri-drag-region>
+  <strong class="brand" data-tauri-drag-region>Hafenmeister</strong>
+  <nav class="views" aria-label="Bereiche" data-i18n-aria="nav.areas">
+    <button id="nav-ports" aria-current="page" data-i18n="nav.ports">Ports</button>
+    <button id="nav-files" data-i18n="nav.files">Dateien</button>
+    <button id="nav-settings" data-i18n="nav.settings">Einstellungen</button>
+  </nav>
+</header>
+
+<main id="view-ports" class="view">
+  <section class="sounding" aria-label="Portkarte" data-i18n-aria="ports.map">
+    <div class="chart" id="chart"></div>
+    <div class="zones"><span data-i18n="ports.zoneSystem"></span><span data-i18n="ports.zoneRegistered"></span><span data-i18n="ports.zoneDynamic"></span></div>
+  </section>
+
+  <div class="toolbar">
+    <div class="segment" id="port-mode" role="group" aria-label="Ansicht" data-i18n-aria="ports.view">
+      <button data-mode="listen" aria-pressed="true" data-i18n="ports.modeListen">Belegte Ports</button>
+      <button data-mode="all" aria-pressed="false" data-i18n="ports.modeAll">Alle Verbindungen</button>
+      <button data-mode="scan" aria-pressed="false" data-i18n="ports.modeScan">Ports scannen</button>
+    </div>
+    <div class="tools" id="list-tools">
+      <input id="port-search" type="search" data-i18n-placeholder="ports.search" data-i18n-aria="ports.search">
+      <label class="check"><input type="checkbox" id="port-auto" checked> <span data-i18n="ports.auto"></span></label>
+      <button id="port-reload" data-i18n="ports.reload">Aktualisieren</button>
+    </div>
+    <form class="tools" id="scan-tools" hidden>
+      <label><span data-i18n="ports.host"></span> <input id="scan-host" value="localhost" spellcheck="false"></label>
+      <label><span data-i18n="ports.range"></span> <select id="scan-range">
+        <option value="common" data-i18n="ports.rangeCommon">Häufige Ports</option><option value="1-1023" data-i18n="ports.rangeSystem">System (1–1023)</option>
+        <option value="1-10000">1–10000</option><option value="1-65535" data-i18n="ports.rangeAll">Alle (1–65535)</option><option value="custom" data-i18n="ports.rangeCustom">Eigener Bereich</option>
+      </select></label>
+      <span id="scan-custom" hidden><input id="scan-from" type="number" min="1" max="65535" value="3000" data-i18n-aria="ports.from"> <span data-i18n="ports.to"></span> <input id="scan-to" type="number" min="1" max="65535" value="9000" data-i18n-aria="ports.toPort"></span>
+      <button id="scan-go" class="primary" data-i18n="ports.scanStart">Scan starten</button>
+    </form>
+  </div>
+  <p id="port-note" class="note" role="status"></p>
+  <div class="table-wrap" id="port-wrap"><table id="port-table"><thead></thead><tbody></tbody></table><div class="empty" id="port-empty" hidden></div></div>
+</main>
+
+<main id="view-files" class="view" hidden>
+  <div class="panes">
+    <section class="pane" data-pane="0" data-i18n-aria="files.left"></section>
+    <div class="transfer" role="group" data-i18n-aria="files.transferGroup">
+      <button id="do-copy"><svg class="arrow" viewBox="0 0 24 14" aria-hidden="true"><path d="M1 7h21M16 1l6 6-6 6"/></svg><span data-i18n="files.copy">Kopieren</span><kbd>F5</kbd></button>
+      <button id="do-move"><svg class="arrow" viewBox="0 0 24 14" aria-hidden="true"><path d="M1 7h21M16 1l6 6-6 6"/></svg><span data-i18n="files.move">Verschieben</span><kbd>F6</kbd></button>
+    </div>
+    <section class="pane" data-pane="1" data-i18n-aria="files.right"></section>
+  </div>
+  <div id="jobs"></div>
+</main>
+
+<main id="view-settings" class="view" hidden>
+  <div class="settings">
+    <h1 data-i18n="nav.settings">Einstellungen</h1>
+    <label class="setting"><span data-i18n="settings.language">Sprache</span>
+      <select id="set-language">
+        <option value="system" data-i18n="settings.system">Wie System</option>
+        <option value="de" lang="de">Deutsch</option>
+        <option value="en" lang="en">English</option>
+        <option value="zh" lang="zh-CN">简体中文</option>
+      </select>
+    </label>
+    <div class="setting"><span id="theme-label" data-i18n="settings.theme">Farbschema</span>
+      <div class="segment" id="set-theme" role="group" aria-labelledby="theme-label">
+        <button data-choice="system" data-i18n="settings.system">Wie System</button>
+        <button data-choice="light" data-i18n="settings.light">Hell</button>
+        <button data-choice="dark" data-i18n="settings.dark">Dunkel</button>
+      </div>
+    </div>
+  </div>
+</main>
+
+<div id="toast" role="status" hidden></div>
+<div id="menu" role="menu" hidden></div>
+<dialog id="dialog"></dialog>
+<script src="bridge.js"></script>
+<script src="dnd.js"></script>
+<script src="i18n.js"></script>
+<script src="common.js"></script>
+<script src="settings.js"></script>
+<script src="ports.js"></script>
+<script src="files.js"></script>
+</body>
+</html>

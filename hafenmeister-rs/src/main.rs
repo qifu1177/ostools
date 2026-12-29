@@ -1,0 +1,313 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use hafenmeister::{files, net};
+use notify::{RecursiveMode, Watcher};
+use serde::Serialize;
+use serde_json::Value;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Mutex, MutexGuard};
+use std::time::Duration;
+use tauri::{AppHandle, Emitter, Manager, State};
+
+#[derive(Default)]
+struct Jobs(Mutex<HashMap<String, Arc<AtomicBool>>>);
+#[derive(Default)]
+struct Watchers(Mutex<HashMap<u8, notify::RecommendedWatcher>>);
+// Unter Linux verschwindet der Inhalt der Zwischenablage mit dem Objekt, deshalb bleibt es erhalten.
+#[derive(Default)]
+struct Clip(Mutex<Option<arboard::Clipboard>>);
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[derive(Clone, Serialize)]
+struct WithId<T: Serialize + Clone> {
+    id: String,
+    #[serde(flatten)]
+    data: T,
+}
+
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?
+}
+
+/// Wie blocking, aber über job_cancel abbrechbar.
+async fn job<T: Send + 'static>(
+    jobs: State<'_, Jobs>,
+    id: String,
+    f: impl FnOnce(&AtomicBool) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    lock(&jobs.0).insert(id.clone(), cancel.clone());
+    let result = blocking(move || f(&cancel)).await;
+    lock(&jobs.0).remove(&id);
+    result
+}
+
+#[tauri::command]
+async fn ports_list() -> Result<Vec<net::PortEntry>, String> {
+    blocking(net::list_ports).await
+}
+#[tauri::command]
+async fn ports_end(req: net::EndRequest) -> Result<&'static str, String> {
+    blocking(move || net::end_process(&req)).await
+}
+#[tauri::command]
+async fn ports_scan(app: AppHandle, jobs: State<'_, Jobs>, id: String, req: net::ScanRequest) -> Result<net::ScanResult, String> {
+    let event_id = id.clone();
+    job(jobs, id, move |cancel| {
+        net::scan(&req, &|data| drop(app.emit("scan", WithId { id: event_id.clone(), data })), cancel)
+    })
+    .await
+}
+#[tauri::command]
+fn job_cancel(jobs: State<'_, Jobs>, id: String) {
+    if let Some(c) = lock(&jobs.0).get(&id) {
+        c.store(true, Ordering::Relaxed);
+    }
+}
+
+#[tauri::command]
+async fn files_list(path: String) -> Result<files::Listing, String> {
+    blocking(move || files::list(&path)).await
+}
+
+#[derive(Serialize)]
+struct Places {
+    folders: Vec<files::Place>,
+    drives: Vec<files::Place>,
+}
+#[tauri::command]
+async fn files_places(app: AppHandle) -> Result<Places, String> {
+    let p = app.path();
+    let known = [
+        ("place.home", p.home_dir()),
+        ("place.desktop", p.desktop_dir()),
+        ("place.documents", p.document_dir()),
+        ("place.downloads", p.download_dir()),
+    ];
+    let folders = known
+        .into_iter()
+        .filter_map(|(name, dir)| dir.ok().filter(|d| d.exists()).map(|d| files::Place { name: name.into(), path: d.to_string_lossy().into_owned() }))
+        .collect();
+    let drives = blocking(|| Ok(files::drives())).await?;
+    Ok(Places { folders, drives })
+}
+#[tauri::command]
+async fn files_mkdir(dir: String, name: String) -> Result<String, String> {
+    blocking(move || files::mkdir(&dir, &name)).await
+}
+#[tauri::command]
+async fn files_rename(src: String, name: String) -> Result<String, String> {
+    blocking(move || files::rename(&src, &name)).await
+}
+#[tauri::command]
+async fn files_conflicts(sources: Vec<String>, dest: String) -> Result<Vec<files::Clash>, String> {
+    blocking(move || files::conflicts(&sources, &dest)).await
+}
+#[tauri::command]
+async fn files_transfer(
+    app: AppHandle,
+    jobs: State<'_, Jobs>,
+    id: String,
+    req: files::TransferRequest,
+) -> Result<files::TransferResult, String> {
+    let event_id = id.clone();
+    job(jobs, id, move |cancel| {
+        files::transfer(&req, &|data| drop(app.emit("transfer", WithId { id: event_id.clone(), data })), cancel)
+    })
+    .await
+}
+
+fn to_trash(path: &Path) -> Result<(), trash::Error> {
+    #[allow(unused_mut)]
+    let mut ctx = trash::TrashContext::default();
+    // Ohne Umweg über den Finder, der erst eine Automations-Freigabe verlangen würde
+    #[cfg(target_os = "macos")]
+    {
+        use trash::macos::{DeleteMethod, TrashContextExtMacos};
+        ctx.set_delete_method(DeleteMethod::NsFileManager);
+    }
+    ctx.delete(path)
+}
+/// Liefert die Namen der Einträge, die nicht gelöscht werden konnten.
+#[tauri::command]
+async fn files_trash(paths: Vec<String>) -> Result<Vec<String>, String> {
+    blocking(move || {
+        Ok(paths
+            .iter()
+            .map(PathBuf::from)
+            .filter(|p| !p.is_absolute() || to_trash(p).is_err())
+            .map(|p| p.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned()))
+            .collect())
+    })
+    .await
+}
+#[tauri::command]
+async fn files_open(path: String) -> Result<(), String> {
+    blocking(move || tauri_plugin_opener::open_path(path, None::<&str>).map_err(|e| e.to_string())).await
+}
+#[tauri::command]
+async fn files_reveal(path: String) -> Result<(), String> {
+    blocking(move || tauri_plugin_opener::reveal_item_in_dir(path).map_err(|e| e.to_string())).await
+}
+
+#[derive(Clone, Serialize)]
+struct Changed {
+    pane: u8,
+    dir: String,
+}
+#[tauri::command]
+fn files_watch(app: AppHandle, watchers: State<'_, Watchers>, pane: u8, dir: String) {
+    let mut map = lock(&watchers.0);
+    map.remove(&pane);
+    let (tx, rx) = mpsc::channel();
+    let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+        // Reines Lesen (auch das eigene Auflisten) ist keine Änderung.
+        if event.map_or(true, |e| !e.kind.is_access()) {
+            let _ = tx.send(());
+        }
+    });
+    // Ohne Benachrichtigungen (z. B. Netzlaufwerk) bleibt das Neuladen über den Knopf.
+    let Ok(mut watcher) = watcher else { return };
+    if watcher.watch(Path::new(&dir), RecursiveMode::NonRecursive).is_err() {
+        return;
+    }
+    map.insert(pane, watcher);
+    // Endet von selbst, sobald der Beobachter verworfen wird
+    std::thread::spawn(move || {
+        while rx.recv().is_ok() {
+            while rx.recv_timeout(Duration::from_millis(250)).is_ok() {}
+            let _ = app.emit("changed", Changed { pane, dir: dir.clone() });
+        }
+    });
+}
+
+#[tauri::command]
+fn clipboard_write(clip: State<'_, Clip>, text: String) -> Result<(), String> {
+    let mut slot = lock(&clip.0);
+    if slot.is_none() {
+        *slot = Some(arboard::Clipboard::new().map_err(|e| e.to_string())?);
+    }
+    slot.as_mut().map_or(Ok(()), |c| c.set_text(text).map_err(|e| e.to_string()))
+}
+
+fn state_file(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("zustand.json"))
+}
+#[tauri::command]
+fn state_load(app: AppHandle) -> Option<Value> {
+    serde_json::from_slice(&std::fs::read(state_file(&app).ok()?).ok()?).ok()
+}
+#[tauri::command]
+fn state_save(app: AppHandle, state: Value) -> Result<(), String> {
+    let file = state_file(&app)?;
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(file, state.to_string()).map_err(|e| e.to_string())
+}
+
+// Ohne eigenes Menü schlösse Cmd+W unter macOS das Fenster statt des Tabs.
+#[cfg(target_os = "macos")]
+fn menu(app: &AppHandle, lang: &str) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{Menu, PredefinedMenuItem as Item, Submenu};
+    let [about, hide, others, quit, edit_title, undo, redo, cut, copy, paste, all] = match lang {
+        "de" => [
+            "Über Hafenmeister", "Hafenmeister ausblenden", "Andere ausblenden", "Hafenmeister beenden",
+            "Bearbeiten", "Widerrufen", "Wiederholen", "Ausschneiden", "Kopieren", "Einsetzen", "Alles auswählen",
+        ],
+        "zh" => [
+            "关于 Hafenmeister", "隐藏 Hafenmeister", "隐藏其他", "退出 Hafenmeister",
+            "编辑", "撤销", "重做", "剪切", "拷贝", "粘贴", "全选",
+        ],
+        _ => [
+            "About Hafenmeister", "Hide Hafenmeister", "Hide Others", "Quit Hafenmeister",
+            "Edit", "Undo", "Redo", "Cut", "Copy", "Paste", "Select All",
+        ],
+    };
+    let own = Submenu::with_items(
+        app,
+        "Hafenmeister",
+        true,
+        &[
+            &Item::about(app, Some(about), None)?,
+            &Item::separator(app)?,
+            &Item::hide(app, Some(hide))?,
+            &Item::hide_others(app, Some(others))?,
+            &Item::separator(app)?,
+            &Item::quit(app, Some(quit))?,
+        ],
+    )?;
+    let edit = Submenu::with_items(
+        app,
+        edit_title,
+        true,
+        &[
+            &Item::undo(app, Some(undo))?,
+            &Item::redo(app, Some(redo))?,
+            &Item::separator(app)?,
+            &Item::cut(app, Some(cut))?,
+            &Item::copy(app, Some(copy))?,
+            &Item::paste(app, Some(paste))?,
+            &Item::select_all(app, Some(all))?,
+        ],
+    )?;
+    Menu::with_items(app, &[&own, &edit])
+}
+
+/// Überträgt Sprache und Farbschema auf die nativen Teile: Menüleiste und Fensterrahmen.
+#[tauri::command]
+fn set_appearance(app: AppHandle, lang: String, theme: String) -> Result<(), String> {
+    app.set_theme(match theme.as_str() {
+        "light" => Some(tauri::Theme::Light),
+        "dark" => Some(tauri::Theme::Dark),
+        _ => None,
+    });
+    #[cfg(target_os = "macos")]
+    app.set_menu(menu(&app, &lang).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    #[cfg(not(target_os = "macos"))]
+    let _ = lang;
+    Ok(())
+}
+
+fn main() {
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+        }))
+        .manage(Jobs::default())
+        .manage(Watchers::default())
+        .manage(Clip::default());
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(|app| menu(app, "en"));
+    builder
+        .invoke_handler(tauri::generate_handler![
+            ports_list,
+            ports_end,
+            ports_scan,
+            job_cancel,
+            files_list,
+            files_places,
+            files_mkdir,
+            files_rename,
+            files_conflicts,
+            files_transfer,
+            files_trash,
+            files_open,
+            files_reveal,
+            files_watch,
+            clipboard_write,
+            state_load,
+            state_save,
+            set_appearance
+        ])
+        .run(tauri::generate_context!())
+        .expect("Hafenmeister konnte nicht gestartet werden");
+}

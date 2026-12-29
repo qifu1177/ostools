@@ -1,0 +1,252 @@
+use hafenmeister::files::{self, Clash, Conflict, Mode, TransferRequest, TransferResult};
+use hafenmeister::net::{self, EndRequest, ScanRequest};
+use std::fs;
+use std::io::{BufRead, BufReader};
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+/// Temporärer Ordner mit den Unterordnern a und b; räumt sich selbst auf.
+struct Tmp(PathBuf);
+impl Tmp {
+    fn new() -> Self {
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let d = std::env::temp_dir().join(format!("hm-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+        fs::create_dir_all(d.join("a")).unwrap();
+        fs::create_dir_all(d.join("b")).unwrap();
+        Tmp(d)
+    }
+    fn p(&self, rel: &str) -> PathBuf {
+        self.0.join(rel)
+    }
+    fn s(&self, rel: &str) -> String {
+        self.p(rel).to_string_lossy().into_owned()
+    }
+    fn read(&self, rel: &str) -> String {
+        fs::read_to_string(self.p(rel)).unwrap()
+    }
+}
+impl Drop for Tmp {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn run(source: String, dest: String, mode: Mode, conflict: Conflict, cancel: &AtomicBool) -> TransferResult {
+    files::transfer(&TransferRequest { sources: vec![source], dest, mode, conflict }, &|_| {}, cancel).unwrap()
+}
+fn t(source: String, dest: String, mode: Mode, conflict: Conflict) -> TransferResult {
+    run(source, dest, mode, conflict, &AtomicBool::new(false))
+}
+
+#[test]
+fn netstat_deutsches_windows() {
+    let r = net::parse_netstat(
+        "
+Aktive Verbindungen
+
+  Proto  Lokale Adresse         Remoteadresse          Status           PID
+  TCP    0.0.0.0:135            0.0.0.0:0              ABH\u{99}REN         1044
+  TCP    127.0.0.1:5000         127.0.0.1:61234        HERGESTELLT     9001
+  TCP    [::1]:3000             [::]:0                 ABH\u{99}REN         42
+  TCP    10.0.0.5:50000         1.2.3.4:443            SCHLIESSEN_WARTEN 77
+  UDP    [fe80::1%12]:1900      *:*                                    3820
+",
+    );
+    let got: Vec<_> = r.iter().map(|x| (x.port, x.pid, x.listening)).collect();
+    assert_eq!(got, [(135, 1044, true), (5000, 9001, false), (3000, 42, true), (50000, 77, false), (1900, 3820, true)]);
+    assert_eq!(r[1].state, "state.established");
+    assert_eq!(r[2].addr, "::1");
+    assert_eq!(r[4].addr, "fe80::1");
+}
+
+#[test]
+fn lsof_ausgabe() {
+    let r = net::parse_lsof("p42\nf3\nPTCP\nn*:3000\nTST=LISTEN\nf4\nPTCP\nn[::1]:5000->[::1]:6000\nTST=ESTABLISHED\nf5\nPUDP\nn*:*\n");
+    assert_eq!(r.len(), 2);
+    assert_eq!((r[0].pid, r[0].port, r[0].listening, r[0].addr.as_str()), (42, 3000, true, "*"));
+    assert_eq!((r[1].port, r[1].remote.as_str(), r[1].state.as_str()), (5000, "[::1]:6000", "state.established"));
+}
+
+/// Kein echter Test: dient den Prozess-Tests als Gegenüber.
+#[test]
+fn hilfsprozess() {
+    let Ok(kind) = std::env::var("HM_HELPER") else { return };
+    #[cfg(unix)]
+    if kind == "stur" {
+        // SAFETY: SIG_IGN ist ein gültiger Handler.
+        unsafe { libc::signal(libc::SIGTERM, libc::SIG_IGN) };
+    }
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    println!("PORT={}", server.local_addr().unwrap().port());
+    for c in server.incoming() {
+        drop(c);
+    }
+}
+
+fn helper(kind: &str) -> (u32, u16) {
+    let mut c = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "hilfsprozess", "--nocapture"])
+        .env("HM_HELPER", kind)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let pid = c.id();
+    let mut lines = BufReader::new(c.stdout.take().unwrap()).lines();
+    let port = loop {
+        let line = lines.next().unwrap().unwrap();
+        if let Some(i) = line.find("PORT=") {
+            break line[i + 5..].trim().parse().unwrap();
+        }
+    };
+    // Sofort einsammeln, sonst bliebe der beendete Prozess als Zombie „lebendig“
+    std::thread::spawn(move || {
+        let _ = c.wait();
+        drop(lines);
+    });
+    (pid, port)
+}
+
+fn end(pid: u32, name: &str, force: bool) -> Result<&'static str, String> {
+    net::end_process(&EndRequest { pid: pid.into(), name: name.into(), force, elevate: false })
+}
+
+#[test]
+fn port_finden_scannen_beenden() {
+    let (pid, port) = helper("normal");
+    let row = net::list_ports().unwrap().into_iter().find(|x| x.port == port).expect("Port fehlt in der Liste");
+    assert_eq!(row.pid, pid);
+    assert!(!row.app.is_empty());
+    assert_eq!(row.protected, "");
+    let req = ScanRequest { host: "localhost".into(), from: Some(port.into()), to: Some(port.into()), ports: None };
+    assert_eq!(net::scan(&req, &|_| {}, &AtomicBool::new(false)).unwrap().open, [port]);
+    assert_eq!(end(pid, "andere.exe", false), Ok("changed"));
+    // Windows kann Konsolenprozesse nur erzwungen beenden
+    assert_eq!(end(pid, &row.app, cfg!(windows)), Ok("ended"));
+    assert!(end(std::process::id(), "", false).is_err());
+    assert!(net::end_process(&EndRequest { pid: -1, ..Default::default() }).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn sigterm_ignoriert_braucht_sofort_beenden() {
+    let (pid, _) = helper("stur");
+    assert_eq!(end(pid, "", false), Ok("running"));
+    assert_eq!(end(pid, "", true), Ok("ended"));
+}
+
+#[test]
+fn scan_lehnt_ungueltige_eingaben_ab() {
+    for (host, from, to) in [("a b", 1, 2), ("localhost", 9, 2), ("localhost", 0, 2), ("localhost", 1, 70000)] {
+        let req = ScanRequest { host: host.into(), from: Some(from), to: Some(to), ports: None };
+        assert!(net::scan(&req, &|_| {}, &AtomicBool::new(false)).is_err(), "{host} {from} {to}");
+    }
+}
+
+#[test]
+fn kopieren_konflikte_zusammenfuehren() {
+    let d = Tmp::new();
+    fs::create_dir_all(d.p("a/o/u")).unwrap();
+    fs::write(d.p("a/o/x.txt"), "neu").unwrap();
+    fs::write(d.p("a/o/u/y.txt"), "y").unwrap();
+    assert!(t(d.s("a/o"), d.s("b"), Mode::Copy, Conflict::Skip).errors.is_empty());
+    assert_eq!(d.read("b/o/u/y.txt"), "y");
+    fs::write(d.p("b/o/x.txt"), "alt").unwrap();
+    fs::write(d.p("b/o/extra"), "e").unwrap();
+    assert_eq!(files::conflicts(&[d.s("a/o")], &d.s("b")).unwrap(), [Clash { name: "o".into(), dir: true }]);
+    t(d.s("a/o"), d.s("b"), Mode::Copy, Conflict::Skip);
+    assert_eq!(d.read("b/o/x.txt"), "alt");
+    t(d.s("a/o"), d.s("b"), Mode::Copy, Conflict::Rename);
+    assert!(d.p("b/o (2)/x.txt").exists());
+    t(d.s("a/o"), d.s("b"), Mode::Copy, Conflict::Overwrite);
+    assert_eq!(d.read("b/o/x.txt"), "neu");
+    assert!(d.p("b/o/extra").exists());
+    t(d.s("a/o/x.txt"), d.s("a/o"), Mode::Copy, Conflict::Skip);
+    assert!(d.p("a/o/x (2).txt").exists());
+}
+
+#[test]
+fn verschieben_uebersprungenes_bleibt_ordner_nie_in_sich_selbst() {
+    let d = Tmp::new();
+    fs::create_dir(d.p("a/o")).unwrap();
+    fs::create_dir(d.p("b/o")).unwrap();
+    for (p, v) in [("a/o/1", "neu"), ("a/o/2", "2"), ("b/o/1", "alt")] {
+        fs::write(d.p(p), v).unwrap();
+    }
+    assert_eq!(t(d.s("a/o"), d.s("b"), Mode::Move, Conflict::Skip).skipped, 1);
+    assert_eq!(d.read("a/o/1"), "neu");
+    assert_eq!(d.read("b/o/1"), "alt");
+    assert!(!d.p("a/o/2").exists());
+    t(d.s("a/o"), d.s("b"), Mode::Move, Conflict::Overwrite);
+    assert!(!d.p("a/o").exists());
+    assert_eq!(d.read("b/o/1"), "neu");
+    fs::create_dir(d.p("b/o/tief")).unwrap();
+    assert_eq!(t(d.s("b/o"), d.s("b/o/tief"), Mode::Move, Conflict::Skip).errors.len(), 1);
+    assert!(d.p("b/o/1").exists());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn verschieben_ueber_laufwerksgrenzen() {
+    use std::os::unix::fs::MetadataExt;
+    let d = Tmp::new();
+    let other = PathBuf::from(format!("/dev/shm/hm-{}", std::process::id()));
+    fs::create_dir_all(&other).unwrap();
+    if fs::metadata(&d.0).unwrap().dev() != fs::metadata(&other).unwrap().dev() {
+        fs::create_dir(d.p("a/o")).unwrap();
+        fs::write(d.p("a/o/g"), vec![7; 20 << 20]).unwrap();
+        let r = t(d.s("a/o"), other.to_string_lossy().into_owned(), Mode::Move, Conflict::Skip);
+        assert!(r.errors.is_empty());
+        assert_eq!(fs::metadata(other.join("o/g")).unwrap().len(), 20 << 20);
+        assert!(!d.p("a/o").exists());
+    }
+    fs::remove_dir_all(other).unwrap();
+}
+
+#[test]
+fn abbruch_laesst_vorhandene_datei_heil() {
+    let d = Tmp::new();
+    fs::write(d.p("a/g"), vec![0; 200 << 20]).unwrap();
+    fs::write(d.p("b/g"), "alt").unwrap();
+    let cancel = AtomicBool::new(false);
+    let finished = AtomicBool::new(false);
+    let r = std::thread::scope(|s| {
+        s.spawn(|| {
+            while !finished.load(Ordering::Relaxed) {
+                if fs::read_dir(d.p("b")).unwrap().flatten().any(|e| e.file_name().to_string_lossy().ends_with(".teil")) {
+                    cancel.store(true, Ordering::Relaxed);
+                    break;
+                }
+                std::thread::yield_now();
+            }
+        });
+        let r = run(d.s("a/g"), d.s("b"), Mode::Copy, Conflict::Overwrite, &cancel);
+        finished.store(true, Ordering::Relaxed);
+        r
+    });
+    assert!(r.aborted);
+    assert!(r.errors.is_empty());
+    assert_eq!(d.read("b/g"), "alt");
+    assert_eq!(fs::read_dir(d.p("b")).unwrap().count(), 1);
+}
+
+#[test]
+fn umbenennen_ueberschreibt_nichts() {
+    let d = Tmp::new();
+    assert!(files::rename(&d.s("a"), "b").is_err());
+    assert!(files::rename(&d.s("a"), "x/y").is_err());
+    assert_eq!(files::rename(&d.s("a"), "c").unwrap(), "c");
+}
+
+#[test]
+fn auflisten_und_pfade() {
+    let d = Tmp::new();
+    fs::write(d.p(".versteckt"), "123").unwrap();
+    let l = files::list(&d.s("a/..")).unwrap();
+    assert_eq!(l.path, d.0.to_string_lossy());
+    assert_eq!(l.entries.len(), 3);
+    let f = l.entries.iter().find(|e| e.name == ".versteckt").unwrap();
+    assert!(f.hidden && !f.dir && f.size == 3 && f.mtime > 0.0);
+    assert_eq!(l.crumbs.last().unwrap().path, l.path);
+    assert!(files::normalize("relativ/pfad").is_err());
+}
