@@ -31,6 +31,9 @@ keine der drei Sprachen, gilt Englisch.
 
 ## Tasten im Bereich Dateien
 
+Die Breite der beiden Fenster lässt sich durch Ziehen an der mittleren Spalte ändern; ein Doppelklick dort
+stellt wieder gleiche Breiten ein.
+
 | Taste | Wirkung |
 |---|---|
 | F5 / F6 | Auswahl ins andere Fenster kopieren / verschieben |

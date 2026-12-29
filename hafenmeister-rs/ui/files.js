@@ -27,6 +27,7 @@
   let clip = null;          // { paths, mode }
   let drag = null;          // { kind: 'items', paths } | { kind: 'tab', pane, index }
   let showHidden = false;
+  let split = 0.5;          // Anteil des linken Fensters
   let started = false;
 
   const newTab = (path) => ({ path, back: [], fwd: [], sel: new Set(), cur: -1, anchor: -1, filter: '', scroll: 0, data: null, error: '', token: 0 });
@@ -36,7 +37,7 @@
   const selected = (p) => { const t = tabOf(p); return p.view.filter((e) => t.sel.has(e.name)); };
 
   function persist() {
-    saved.files = { focus, showHidden, panes: panes.map((p) => ({ active: p.active, sort: p.sort, tabs: p.tabs.map((t) => t.path) })) };
+    saved.files = { focus, showHidden, split, panes: panes.map((p) => ({ active: p.active, sort: p.sort, tabs: p.tabs.map((t) => t.path) })) };
     save();
   }
 
@@ -97,6 +98,35 @@
     const to = tabOf(other(p))?.path;
     $('#do-copy').title = tr('files.copyTo', to); $('#do-move').title = tr('files.moveTo', to);
     for (const q of panes) { if (!tabOf(q)) continue; const n = selected(q).length; q.ui.rename.disabled = n !== 1; q.ui.trash.disabled = !n; }
+  }
+
+  // ---------- Breite der Fenster ----------
+  // Gewichte ab 1fr, sonst bleibt Platz frei, sobald ein Fenster an seiner Mindestbreite (style.css) steht.
+  function applySplit(value) {
+    split = Math.min(0.99, Math.max(0.01, Number(value) || 0.5));
+    $('.panes').style.setProperty('--left', `${split * 100}fr`);
+    $('.panes').style.setProperty('--right', `${100 - split * 100}fr`);
+  }
+  // Ziehen an der mittleren Spalte; die Knöpfe darin bleiben Knöpfe.
+  function splitHandlers() {
+    const bar = $('.transfer'); let grab = null; // Abstand des Zeigers zum linken Rand der Spalte
+    bar.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.target.closest('button')) return;
+      grab = e.clientX - bar.getBoundingClientRect().left; bar.setPointerCapture(e.pointerId);
+    });
+    bar.addEventListener('pointermove', (e) => {
+      if (grab === null) return;
+      const all = $('.panes').getBoundingClientRect();
+      applySplit((e.clientX - grab - all.left) / (all.width - bar.offsetWidth));
+    });
+    bar.addEventListener('lostpointercapture', () => {
+      if (grab === null) return;
+      grab = null;
+      // Den sichtbaren Anteil merken, nicht den über die Mindestbreite hinaus gezogenen.
+      const [a, b] = panes.map((p) => p.el.offsetWidth);
+      applySplit(a / (a + b)); persist();
+    });
+    bar.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) { applySplit(0.5); persist(); } });
   }
 
   // ---------- Tabs ----------
@@ -455,6 +485,7 @@
     initSettings(state?.settings);
     formats();
     const s = state?.files; showHidden = Boolean(s?.showHidden);
+    applySplit(s?.split); splitHandlers();
     panes.forEach((p) => {
       const sp = s?.panes?.[p.i];
       p.tabs = (sp?.tabs?.length ? sp.tabs : [p.i ? places.folders.find((f) => f.name === 'place.downloads')?.path || home : home]).map(newTab);
