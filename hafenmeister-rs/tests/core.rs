@@ -1,3 +1,4 @@
+use hafenmeister::api;
 use hafenmeister::files::{self, Clash, Conflict, Mode, TransferRequest, TransferResult};
 use hafenmeister::net::{self, EndRequest, ScanRequest};
 use hafenmeister::git::{self, Action, ResetMode, Target};
@@ -921,4 +922,137 @@ fn git_blame_nicht_committet() {
     stage(&dir, &["frisch"]);
     assert_eq!(seen("frisch"), lines(&[("x", true)]));
     assert!(git::history(&dir, &head, "frisch").unwrap().is_empty());
+}
+
+/// Nimmt eine Anfrage an, antwortet mit `reply` und liefert, was ankam.
+fn http_once(reply: &'static [u8]) -> (String, std::thread::JoinHandle<String>) {
+    use std::io::{Read, Write};
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", server.local_addr().unwrap());
+    let thread = std::thread::spawn(move || {
+        let (mut stream, _) = server.accept().unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let (mut head, mut length) = (String::new(), 0);
+        loop {
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                length = v.trim().parse().unwrap();
+            }
+            if line == "\r\n" || line.is_empty() {
+                break;
+            }
+            head.push_str(&line);
+        }
+        let mut body = vec![0; length];
+        reader.read_exact(&mut body).unwrap();
+        stream.write_all(reply).unwrap();
+        head + &String::from_utf8(body).unwrap()
+    });
+    (url, thread)
+}
+
+#[test]
+fn api_anfrage_und_fehlerstatus() {
+    for method in ["POST", "GET", "DELETE"] {
+        let (url, server) = http_once(b"HTTP/1.1 404 Not Found\r\nX-Test: ja\r\nContent-Length: 6\r\nConnection: close\r\n\r\nfehlt!");
+        let req = api::Request { method: method.into(), url: format!("{url}/a?b=1"), headers: vec![("X-Key".into(), "geheim".into())], body: "{\"n\":1}".into() };
+        let res = api::send(&req).unwrap();
+        assert_eq!((res.status, res.body.as_str(), res.size, res.binary), (404, "fehlt!", 6, false), "{method}");
+        assert!(res.headers.contains(&("x-test".into(), "ja".into())));
+        let got = server.join().unwrap();
+        assert!(got.starts_with(&format!("{method} /a?b=1 HTTP/1.1")), "{got}");
+        assert!(got.to_ascii_lowercase().contains("x-key: geheim"), "{got}");
+        assert!(got.ends_with("{\"n\":1}"), "{got}");
+    }
+}
+
+#[test]
+fn api_nur_http() {
+    let req = api::Request { method: "GET".into(), url: "file:///etc/passwd".into(), ..Default::default() };
+    assert!(api::send(&req).unwrap_err().starts_with("err.api_url"));
+}
+
+#[test]
+fn openapi_3_aus_yaml() {
+    let spec = api::parse_spec(
+        "
+openapi: 3.0.3
+info: { title: Laden }
+servers: [{ url: /v1 }]
+components:
+  securitySchemes:
+    key: { type: apiKey, in: header, name: X-Api-Key }
+  parameters:
+    Id: { name: id, in: path, required: true, schema: { type: integer } }
+  schemas:
+    Knoten:
+      type: object
+      properties:
+        name: { type: string, example: Ast }
+        id: { type: integer, readOnly: true }
+        kinder: { type: array, items: { $ref: '#/components/schemas/Knoten' } }
+security: [{ key: [] }]
+paths:
+  /knoten/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    put:
+      summary: Knoten ändern
+      tags: [Baum]
+      parameters:
+        - { name: trocken, in: query, schema: { type: boolean, default: false } }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Knoten' }
+      responses: { 200: { description: ok } }
+",
+        "https://laden.test:8443/docs/openapi.yaml",
+    )
+    .unwrap();
+    assert_eq!(spec.title, "Laden");
+    let op = &spec.operations[0];
+    assert_eq!((op.method.as_str(), op.name.as_str(), op.group.as_str()), ("PUT", "Knoten ändern", "Baum"));
+    assert_eq!(op.url, "https://laden.test:8443/v1/knoten/{id}");
+    assert_eq!(op.params, [api::Field { on: false, key: "trocken".into(), value: "false".into() }]);
+    assert_eq!(op.headers[0], api::Field { on: false, key: "X-Api-Key".into(), value: String::new() });
+    assert_eq!(op.headers[1], api::Field { on: true, key: "Content-Type".into(), value: "application/json".into() });
+    let body: serde_json::Value = serde_json::from_str(&op.body).unwrap();
+    assert_eq!(body["name"], "Ast");
+    assert!(body.get("id").is_none());
+    assert_eq!(body["kinder"][0]["name"], "Ast");
+}
+
+#[test]
+fn swagger_2_aus_url() {
+    const DOC: &str = r##"{"swagger":"2.0","info":{"title":"Alt"},"basePath":"/api",
+        "definitions":{"P":{"type":"object","properties":{"alter":{"type":"integer"}}}},
+        "paths":{"/p":{"post":{"operationId":"neu","parameters":[{"in":"body","name":"b","schema":{"$ref":"#/definitions/P"}}]}},
+                 "/f":{"post":{"parameters":[{"in":"formData","name":"q","type":"string","default":"a b&c"}]}}}}"##;
+    let reply = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{DOC}", DOC.len());
+    let (url, server) = http_once(reply.leak().as_bytes());
+    let spec = api::import(&format!("{url}/swagger.json")).unwrap();
+    server.join().unwrap();
+    let by = |name: &str| spec.operations.iter().find(|o| o.name == name).unwrap();
+    assert_eq!(by("neu").url, format!("{url}/api/p"));
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&by("neu").body).unwrap(), serde_json::json!({ "alter": 0 }));
+    assert_eq!(by("/f").body, "q=a%20b%26c");
+}
+
+#[test]
+fn swagger_ungueltig() {
+    assert!(api::import("<html>Swagger UI</html>").unwrap_err().starts_with("err.api_spec"));
+    assert!(api::import(r#"{"openapi":"3.0.0","paths":{}}"#).unwrap_err().starts_with("err.api_spec_empty"));
+}
+
+#[test]
+fn api_ohne_body() {
+    for method in ["POST", "PUT", "PATCH", "DELETE", "GET", "HEAD"] {
+        let (url, server) = http_once(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        let res = api::send(&api::Request { method: method.into(), url, ..Default::default() }).unwrap();
+        assert_eq!((res.status, res.size), (200, 0), "{method}");
+        let got = server.join().unwrap().to_ascii_lowercase();
+        // Ohne Längenangabe dürfte der Server nicht auf einen Body warten müssen.
+        assert!(!got.contains("transfer-encoding"), "{got}");
+    }
 }

@@ -1,6 +1,6 @@
 # Hafenmeister (Rust)
 
-Desktop-Tool für Windows, macOS und Linux: Ports überwachen, Dateien in zwei Fenstern verwalten und mit Git arbeiten.
+Desktop-Tool für Windows, macOS und Linux: Ports überwachen, Dateien in zwei Fenstern verwalten, mit Git arbeiten und HTTP-APIs testen.
 Neubau der Electron-App aus `../hafenmeister` mit Rust und [Tauri 2](https://tauri.app/).
 
 ## Starten aus dem Quellcode
@@ -105,6 +105,21 @@ Für Gegenstellen braucht es einen SSH-Schlüssel oder einen Credential Helper. 
 Terminal überlassen. Ein Git-Tab wird nicht gespeichert, und solange er rechts vorn liegt, ist das Übertragen
 ins rechte Fenster gesperrt.
 
+## API testen
+
+Der Menüpunkt „API testen“ sendet HTTP-Anfragen mit Methode, URL, Parametern, Headern und Body und zeigt Status, Dauer,
+Größe, Header und Inhalt der Antwort.
+
+Der Import liest Swagger 2.0 und OpenAPI 3.x als JSON oder YAML, von einer Adresse oder aus einer Datei. Anzugeben ist
+die Beschreibung selbst (etwa `…/openapi.json` oder `…/v3/api-docs`), nicht die Swagger-UI-Seite. Jede Operation wird zu
+einer Anfrage mit Beispiel-Body, gruppiert nach Tags. Platzhalter wie `{id}` in der URL sind vor dem Senden zu ersetzen.
+Kopfzeilen zur Anmeldung sind abgeschaltet angelegt; mit dem Eintragen des Werts werden sie aktiv. Ein erneuter Import
+mit gleichem Titel ersetzt die Sammlung nach einer Rückfrage.
+
+Grenzen: kein Datei-Upload (`multipart/form-data`), keine Umgebungsvariablen, kein OAuth-Ablauf, Verweise nur innerhalb
+der Datei. Antworten werden nach 2 MB gekürzt, Anfragen nach 30 Sekunden abgebrochen.
+Die Anfragen samt eingetragener Tokens liegen unverschlüsselt in `zustand.json` im App-Datenordner.
+
 ## Vorschau
 
 F3 oder der Knopf „Vorschau“ zeigt rechts die links ausgewählte Datei: Bild, Video, PDF, Markdown oder Text.
@@ -118,9 +133,10 @@ Systems ab; unter Linux zeigt WebKitGTK keine PDFs an.
 - `src/net.rs`: Ports lesen (netstat/lsof), scannen, Prozesse beenden
 - `src/files.rs`: Ordner lesen, kopieren, verschieben
 - `src/preview.rs`: Text lesen und speichern, Markdown in HTML wandeln
+- `src/api.rs`: HTTP-Anfragen senden, Swagger/OpenAPI einlesen (Oberfläche: `ui/apitest.js`)
 - `src/term.rs`: Shell im Pseudoterminal (Oberfläche: `ui/terminal.js`)
 - `src/git.rs`: Git-Befehle aufrufen und auswerten (Oberfläche: `ui/git.js`)
-- `tests/core.rs`: Tests für `net`, `files`, `preview`, `term` und `git`
+- `tests/core.rs`: Tests für `net`, `files`, `preview`, `term`, `git` und `api`
 - `ui/i18n.js`: alle Texte in drei Sprachen. Das Backend schickt nur Schlüssel (`msg()` in `src/lib.rs`).
 - `ui/`: Oberfläche. `bridge.js` stellt `window.api` bereit, `dnd.js` übernimmt Ziehen und Ablegen.
   Schrift: Archivo (SIL Open Font License)

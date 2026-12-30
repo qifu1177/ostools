@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use hafenmeister::{files, git, net, preview, term};
+use hafenmeister::{api, files, git, net, preview, term};
 use notify::{RecursiveMode, Watcher};
 use serde::Serialize;
 use serde_json::Value;
@@ -275,6 +275,15 @@ async fn git_act(root: String, action: git::Action) -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn api_send(req: api::Request) -> Result<api::Response, String> {
+    blocking(move || api::send(&req)).await
+}
+#[tauri::command]
+async fn api_import(source: String) -> Result<api::Spec, String> {
+    blocking(move || api::import(&source)).await
+}
+
+#[tauri::command]
 fn clipboard_write(clip: State<'_, Clip>, text: String) -> Result<(), String> {
     let mut slot = lock(&clip.0);
     if slot.is_none() {
@@ -416,6 +425,8 @@ fn main() {
             git_history,
             git_blame,
             git_act,
+            api_send,
+            api_import,
             clipboard_write,
             state_load,
             state_save,

@@ -35,6 +35,7 @@ const ICONS = {
   links: 'M2 5h11M10 2l3 3-3 3M14 11H3M6 8l-3 3 3 3',
   scan: 'M8 1.5a6.5 6.5 0 1 0 6.5 6.5M8 4.5A3.5 3.5 0 1 0 11.5 8M8 8l5-5',
   play: 'M5 3l8 5-8 5z', stop: 'M4 4h8v8H4z', close: 'M3.5 3.5l9 9M12.5 3.5l-9 9',
+  send: 'M14.5 1.5l-13 5.5 5 2.5 2.5 5zM6.5 9.5l8-8',
   power: 'M8 1.5V8M4.8 3.6a6 6 0 1 0 6.4 0',
   eye: 'M1 8s2.5-4.5 7-4.5S15 8 15 8s-2.5 4.5-7 4.5S1 8 1 8zM8 6a2 2 0 1 1 0 4a2 2 0 1 1 0-4z',
   save: 'M2.5 2.5h9l2 2v9h-11zM5 2.5V6h5V2.5M5 13.5V9.5h6v4',
@@ -109,14 +110,14 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowUp') { e.preventDefault(); b[(i - 1 + b.length) % b.length].focus(); }
 }, true);
 
-const saved = { view: 'ports', files: null, settings: null };
+const saved = { view: 'ports', files: null, settings: null, api: null };
 let saveTimer;
 function save() { clearTimeout(saveTimer); saveTimer = setTimeout(() => window.api.saveState(saved).catch(() => {}), 300); }
 
 let currentView = 'ports';
 function showView(v) {
   currentView = v; saved.view = v; save();
-  for (const n of ['ports', 'files', 'settings']) {
+  for (const n of ['ports', 'files', 'api', 'settings']) {
     $(`#view-${n}`).hidden = n !== v;
     $(`#nav-${n}`).toggleAttribute('aria-current', n === v);
     if (n === v) $(`#nav-${n}`).setAttribute('aria-current', 'page');
@@ -125,4 +126,5 @@ function showView(v) {
 }
 $('#nav-ports').onclick = () => showView('ports');
 $('#nav-files').onclick = () => showView('files');
+$('#nav-api').onclick = () => showView('api');
 $('#nav-settings').onclick = () => showView('settings');

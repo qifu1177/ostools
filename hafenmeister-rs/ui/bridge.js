@@ -50,6 +50,10 @@
       blame: (root, hash, path) => call('git_blame', { root, hash, path }),
       act: (root, action) => call('git_act', { root, action }),
     },
+    http: {
+      send: (req) => call('api_send', { req }),
+      import: (source) => call('api_import', { source }),
+    },
     preview: {
       allow: (path) => call('preview_allow', { path }),
       url: (path) => window.__TAURI__.core.convertFileSrc(path),

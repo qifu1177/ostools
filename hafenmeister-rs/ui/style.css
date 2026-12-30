@@ -50,6 +50,39 @@ button > svg { display: block; width: 16px; height: 16px; margin: 0 auto; fill: 
 .setting { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 0; border-top: 1px solid var(--shoal); }
 .setting select { min-width: 180px; }
 
+/* API-Test */
+#view-api { flex-direction: row; }
+.api-side { flex: 0 0 300px; min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--coast); background: var(--shallow); }
+.api-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.api-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 10px 0; }
+.api-side .api-bar { padding-bottom: 8px; gap: 4px; }
+.api-side input, .api-name, .api-url { flex: 1; min-width: 0; }
+.api-list { flex: 1; min-height: 0; overflow: auto; }
+.api-collection { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 6px 4px 10px; background: var(--shoal); }
+.api-collection strong, .api-item span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.api-group { padding: 6px 10px 2px; color: var(--ink-2); font-weight: 650; }
+.api-item { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 10px; border: 0; border-radius: 0; background: none; text-align: left; }
+.api-item[aria-current] { background: var(--select); }
+.api-method { flex: 0 0 54px; font-size: 11px; font-weight: 700; }
+.api-method.GET { color: var(--add); }
+.api-method.DELETE { color: var(--del); }
+.api-method.POST, .api-method.PUT, .api-method.PATCH { color: var(--mark); }
+.api-main .segment { gap: 0; }
+.api-editor { flex: 0 1 34%; min-height: 90px; overflow: auto; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; }
+.api-editor > button { align-self: flex-start; flex: none; }
+.api-pair { display: grid; grid-template-columns: auto minmax(0,1fr) minmax(0,2fr) auto; align-items: center; gap: 8px; }
+.api-editor textarea, .api-response pre { font: 12.5px/1.5 ui-monospace, Menlo, Consolas, monospace; user-select: text; }
+.api-editor textarea { flex: 1; resize: none; padding: 8px; border: 1px solid var(--coast); border-radius: 3px; background: var(--deep); color: var(--ink); }
+.api-response { flex: 1; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--coast); }
+.api-response .api-bar { padding-bottom: 6px; gap: 16px; }
+.api-copy { margin-left: auto; }
+.api-ok { color: var(--add); }
+.api-error { color: var(--del); }
+.api-response > p { padding: 0 10px; overflow-wrap: anywhere; user-select: text; }
+.api-response details { flex: none; max-height: 35%; overflow: auto; padding: 0 10px 4px; }
+.api-response pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.api-response > .api-body { flex: 1; min-height: 0; overflow: auto; padding: 8px 10px; background: var(--shallow); }
+
 /* Portkarte */
 .sounding { flex: none; padding: 18px 18px 0; }
 .chart { position: relative; height: 92px; display: flex; border-bottom: 1px solid var(--ink); }
