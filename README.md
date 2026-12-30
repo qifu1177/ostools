@@ -172,16 +172,20 @@ unverschlüsselt, ebenso alles andere in der Datei.
 Der Menüpunkt „Passwörter“ (Schlüssel-Symbol) speichert Einträge mit Titel, Benutzername, Passwort, Adresse und Notiz,
 mit Suche über Titel, Benutzername und Adresse sowie Knöpfen zum Kopieren.
 
-Die Einträge liegen in `zustand.json` im App-Datenordner. Verschlüsselt (AES-256-GCM, Schlüssel im System-Schlüsselbund)
-ist **nur das Passwort**; Titel, Benutzername, Adresse und Notiz stehen im Klartext in der Datei. Ohne Zugriff auf den
-Schlüsselbund werden neue Passwörter nicht gespeichert.
+Ohne Master-Passwort liegen die Einträge in `zustand.json` im App-Datenordner. Verschlüsselt (AES-256-GCM, Schlüssel im
+System-Schlüsselbund) ist dann **nur das Passwort**; Titel, Benutzername, Adresse und Notiz stehen im Klartext in der
+Datei. Ohne Zugriff auf den Schlüsselbund werden neue Passwörter nicht gespeichert. Jeder, der die App unter deinem Konto
+öffnet, sieht die Passwörter.
 
-Unter „Einstellungen“ lässt sich ein Passwort für die Passwortverwaltung festlegen, ändern und entfernen (zum Ändern und Entfernen ist das bisherige
-nötig). Danach fragt die Ansicht „Passwörter“ bei jedem Öffnen danach. Gespeichert wird nur ein gesalzener Argon2-Hash in
-`zugang.hash` im App-Datenordner. Das ist eine Zugangssperre in der Oberfläche, kein Master-Passwort: Die Einträge werden
-weiter mit dem Schlüssel aus dem Schlüsselbund verschlüsselt. Wer unter deinem Konto `zugang.hash` löscht, hebt die Sperre
-auf; so kommst du auch nach einem vergessenen Passwort wieder an die Einträge. Ohne festgelegtes Passwort sieht jeder, der
-die App unter deinem Konto öffnet, die Passwörter. Ein kopiertes Passwort bleibt in der Zwischenablage, bis etwas anderes kopiert wird.
+Unter „Einstellungen“ lässt sich ein **Master-Passwort** festlegen, ändern und entfernen (zum Ändern und Entfernen ist das
+bisherige nötig). Damit liegen die Einträge **vollständig** verschlüsselt in `tresor.json` (AES-256-GCM, Schlüssel mit
+Argon2id aus dem Master-Passwort abgeleitet). Gespeichert werden weder Passwort noch Schlüssel. Die Ansicht „Passwörter“
+fragt bei jedem Öffnen danach und sperrt beim Wechsel in eine andere Ansicht; nach Inaktivität oder beim Minimieren sperrt
+sie nicht. **Ein vergessenes Master-Passwort lässt sich nicht zurücksetzen, die Einträge sind dann verloren.** Beim
+Entfernen werden sie wieder wie oben mit dem Schlüsselbund verschlüsselt. Eine Zugangssperre aus einer früheren Version
+(`zugang.hash`) wird beim ersten Entsperren in den Tresor umgewandelt.
+
+Ein kopiertes Passwort bleibt in der Zwischenablage, bis etwas anderes kopiert wird.
 
 ## Vorschau
 

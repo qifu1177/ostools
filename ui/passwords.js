@@ -1,5 +1,6 @@
 'use strict';
-// Passwortverwaltung. Die Passwörter verschlüsselt das Backend beim Speichern (src/secrets.rs).
+// Passwortverwaltung. Verschlüsselt wird im Backend (src/secrets.rs): ohne Master-Passwort nur das Passwort mit dem
+// Schlüsselbund, mit Master-Passwort die vollständigen Einträge in einem eigenen Tresor.
 (() => {
   const api = window.api;
   const el = $('#view-passwords');
@@ -8,7 +9,24 @@
   let visible = false; // Passwort im Klartext zeigen
 
   const current = () => state.items.find((x) => x.key === state.current);
-  const persist = () => { saved.passwords = state; save(); };
+  let vault = false; // Master-Passwort gesetzt
+  let loaded = false; // state.items enthält die echten Einträge
+  // Aufrufe an den Tresor nacheinander, damit kein älterer Stand einen neueren überschreibt.
+  let writing = Promise.resolve();
+  const queue = (f) => { writing = writing.then(f).catch((e) => toast(tr(e.message))); };
+  // Ohne die echten Einträge oder mit Tresor gehen keine in den allgemeinen Zustand.
+  function remember() {
+    const { items, ...rest } = state;
+    saved.passwords = loaded && !vault ? state : rest;
+  }
+  function persist() {
+    remember();
+    save();
+    if (vault && loaded) {
+      const items = structuredClone(state.items);
+      queue(() => api.access.save(items));
+    }
+  }
   const label = (x) => x.title || x.url || tr('api.untitled');
 
   const search = h('input', { type: 'search', oninput: () => renderList() });
@@ -29,7 +47,7 @@
   grip.addEventListener('dblclick', () => { delete state.side; applySide(); persist(); });
   const side = h('aside', { class: 'api-side' }, h('div', { class: 'api-bar' }, search, newButton), list);
 
-  // Sperre: Ist ein Zugangspasswort gesetzt (Einstellungen), erscheinen die Einträge erst nach dessen Eingabe.
+  // Sperre: Mit Master-Passwort liefert erst dessen Eingabe die Einträge.
   const code = h('input', { type: 'password', autocomplete: 'current-password' });
   const wrong = h('p', { role: 'alert' });
   const gate = h('form', { class: 'pw-gate', onsubmit: (e) => { e.preventDefault(); unlock(); } },
@@ -42,22 +60,37 @@
     gate.hidden = true;
     code.value = ''; wrong.textContent = '';
   }
+  // Einträge aus dem Speicher und der Ansicht entfernen
+  function lock() {
+    state.items = [];
+    loaded = false;
+    visible = false;
+    search.value = '';
+    remember();
+    list.replaceChildren();
+    main.replaceChildren();
+    queue(() => api.access.lock());
+  }
   async function guard() {
-    const locked = await api.access.status();
+    await writing;
+    vault = await api.access.status();
     if (currentView !== 'passwords') return;
-    if (!locked) { setOpen(true); return; }
+    if (!vault) { loaded = true; setOpen(true); render(); return; }
     gate.hidden = false;
     code.focus();
   }
   async function unlock() {
     try {
-      const ok = await api.access.check(code.value);
-      if (currentView !== 'passwords') return;
-      if (ok) { setOpen(true); return; }
-      wrong.textContent = tr('err.access_wrong');
-      code.select();
+      const items = await api.access.unlock(code.value);
+      if (currentView !== 'passwords') { lock(); return; }
+      state.items = items;
+      if (!items.some((x) => x.key === state.current)) state.current = items[0]?.key ?? null;
+      vault = true; loaded = true;
+      remember();
+      setOpen(true); render();
     } catch (e) {
       wrong.textContent = tr(e.message);
+      code.select();
     }
   }
   el.append(side, grip, main, gate);
@@ -131,16 +164,28 @@
   }
 
   window.initPasswords = (stored) => {
-    if (Array.isArray(stored?.items)) state = { items: stored.items, current: stored.current, side: stored.side };
-    saved.passwords = state;
+    loaded = Array.isArray(stored?.items);
+    state = { items: loaded ? stored.items : [], current: stored?.current ?? null, side: stored?.side };
+    remember();
     applySide();
     render();
   };
   document.addEventListener('lang', render);
+  // Master-Passwort in den Einstellungen gesetzt oder geändert (ohne detail) bzw. entfernt (detail: die Einträge)
+  document.addEventListener('access', (e) => {
+    vault = !e.detail;
+    if (vault) { lock(); return; }
+    state.items = e.detail;
+    loaded = true;
+    persist(); render();
+  });
   // Beim Verlassen der Ansicht das Passwort wieder verbergen und sperren
   document.addEventListener('view', (e) => {
     if (visible) { visible = false; renderEditor(); }
-    if (e.detail !== 'passwords') setOpen(false);
+    if (e.detail !== 'passwords') {
+      if (vault && loaded) lock();
+      setOpen(false);
+    }
     else if (!open) guard().catch((err) => toast(tr(err.message)));
   });
 })();

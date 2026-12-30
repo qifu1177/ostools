@@ -336,65 +336,80 @@ fn clipboard_write(clip: State<'_, Clip>, text: String) -> Result<(), String> {
     slot.as_mut().map_or(Ok(()), |c| c.set_text(text).map_err(|e| e.to_string()))
 }
 
-fn state_file(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("zustand.json"))
+fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path().app_data_dir().map_err(|e| e.to_string())
 }
-fn read_state(file: &Path) -> Option<Value> {
-    serde_json::from_slice(&std::fs::read(file).ok()?).ok()
+
+// Der entsperrte Tresor. Die Sperre reiht zugleich alle Zugriffe auf zustand.json und tresor.json auf.
+static VAULT: Mutex<Option<secrets::Vault>> = Mutex::new(None);
+
+// Alle async: Schlüsselbund und Argon2 dürfen dauern, ohne das Fenster einzufrieren.
+async fn with_vault<T: Send + 'static>(
+    app: AppHandle,
+    f: impl FnOnce(&Path, &mut Option<secrets::Vault>) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let dir = data_dir(&app)?;
+    blocking(move || f(&dir, &mut lock(&VAULT))).await
 }
-// Beide async: Der Schlüsselbund darf nachfragen, ohne das Fenster einzufrieren.
+
 #[tauri::command]
 async fn state_load(app: AppHandle) -> Result<Option<Value>, String> {
-    let file = state_file(&app)?;
-    blocking(move || {
-        let mut state = read_state(&file);
-        if let Some(state) = &mut state {
-            secrets::open(state, secrets::keychain_key);
-        }
-        Ok(state)
-    })
-    .await
+    with_vault(app, |dir, _| secrets::load_state(dir, secrets::keychain_key)).await
 }
 #[tauri::command]
-async fn state_save(app: AppHandle, mut state: Value) -> Result<(), String> {
-    static WRITING: Mutex<()> = Mutex::new(());
-    let file = state_file(&app)?;
-    blocking(move || {
-        let _writing = lock(&WRITING);
-        let old = read_state(&file).unwrap_or_default();
-        let complete = secrets::seal(&mut state, &old, secrets::keychain_key);
-        if let Some(dir) = file.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        }
-        std::fs::write(&file, state.to_string()).map_err(|e| e.to_string())?;
-        if complete { Ok(()) } else { Err(msg("err.keychain", &[])) }
+async fn state_save(app: AppHandle, state: Value) -> Result<(), String> {
+    with_vault(app, move |dir, _| {
+        if secrets::save_state(dir, state, secrets::keychain_key)? { Ok(()) } else { Err(msg("err.keychain", &[])) }
     })
     .await
 }
 
-// Das Zugangspasswort liegt getrennt von zustand.json, damit das Speichern der Oberfläche es nicht berührt.
-fn access_file(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("zugang.hash"))
+#[tauri::command]
+async fn access_status(app: AppHandle) -> Result<bool, String> {
+    with_vault(app, |dir, _| secrets::is_protected(dir)).await
 }
 #[tauri::command]
-fn access_status(app: AppHandle) -> Result<bool, String> {
-    access_file(&app)?.try_exists().map_err(|e| e.to_string())
+async fn access_unlock(app: AppHandle, password: String) -> Result<Value, String> {
+    with_vault(app, move |dir, open| {
+        let (vault, items) = secrets::unlock(dir, &password, secrets::keychain_key)?;
+        *open = Some(vault);
+        Ok(items)
+    })
+    .await
 }
 #[tauri::command]
-async fn access_check(app: AppHandle, password: String) -> Result<bool, String> {
-    let file = access_file(&app)?;
-    blocking(move || secrets::access_matches(&file, &password)).await
+async fn access_save(app: AppHandle, items: Value) -> Result<(), String> {
+    with_vault(app, move |dir, open| {
+        let vault = open.as_ref().ok_or_else(|| msg("err.access_locked", &[]))?;
+        secrets::save_entries(dir, vault, &items)
+    })
+    .await
+}
+#[tauri::command]
+async fn access_lock(app: AppHandle) -> Result<(), String> {
+    with_vault(app, |_, open| {
+        *open = None;
+        Ok(())
+    })
+    .await
 }
 #[tauri::command]
 async fn access_set(app: AppHandle, current: String, password: String) -> Result<(), String> {
-    let file = access_file(&app)?;
-    blocking(move || secrets::set_access(&file, &current, &password)).await
+    with_vault(app, move |dir, open| {
+        secrets::set_password(dir, &current, &password, secrets::keychain_key)?;
+        *open = None;
+        Ok(())
+    })
+    .await
 }
-
 #[tauri::command]
-async fn access_remove(app: AppHandle, current: String) -> Result<(), String> {
-    let file = access_file(&app)?;
-    blocking(move || secrets::remove_access(&file, &current)).await
+async fn access_remove(app: AppHandle, current: String) -> Result<Value, String> {
+    with_vault(app, move |dir, open| {
+        let items = secrets::remove_password(dir, &current, secrets::keychain_key)?;
+        *open = None;
+        Ok(items)
+    })
+    .await
 }
 
 // Ohne eigenes Menü schlösse Cmd+W unter macOS das Fenster statt des Tabs.
@@ -523,8 +538,11 @@ fn main() {
             state_load,
             state_save,
             access_status,
-            access_check,
-            access_set, access_remove,
+            access_unlock,
+            access_save,
+            access_lock,
+            access_set,
+            access_remove,
             set_appearance
         ])
         .run(tauri::generate_context!())

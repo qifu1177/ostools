@@ -68,7 +68,9 @@
     onClose: (fn) => window.__TAURI__.window.getCurrentWindow().onCloseRequested(async (e) => { if (!(await fn())) e.preventDefault(); }),
     access: {
       status: () => call('access_status'),
-      check: (password) => call('access_check', { password }),
+      unlock: (password) => call('access_unlock', { password }),
+      save: (items) => call('access_save', { items }),
+      lock: () => call('access_lock'),
       set: (current, password) => call('access_set', { current, password }),
       remove: (current) => call('access_remove', { current }),
     },

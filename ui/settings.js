@@ -33,7 +33,7 @@
     paint(); native();
   };
 
-  // Zugangspasswort der Passwortverwaltung: festlegen, ändern oder entfernen
+  // Master-Passwort der Passwortverwaltung: festlegen, ändern oder entfernen
   const accessButton = $('#set-access');
   const removeButton = $('#remove-access');
   let hasAccess = false;
@@ -54,6 +54,7 @@
         title: tr(hasAccess ? 'access.change' : 'access.set'),
         body: [
           error && h('p', { role: 'alert' }, error),
+          tr('access.forget'),
           hasAccess && field('access.current', current),
           field('access.new', next),
           field('access.repeat', repeat),
@@ -65,6 +66,7 @@
       if (next.value !== repeat.value) { error = tr('access.mismatch'); continue; }
       try {
         await api.access.set(current.value, next.value);
+        document.dispatchEvent(new CustomEvent('access'));
       } catch (e) {
         error = tr(e.message);
         continue;
@@ -90,7 +92,8 @@
       current.focus();
       if (await answer !== 'ok') return;
       try {
-        await api.access.remove(current.value);
+        const items = await api.access.remove(current.value);
+        document.dispatchEvent(new CustomEvent('access', { detail: items }));
       } catch (e) {
         error = tr(e.message);
         continue;

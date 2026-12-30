@@ -1547,34 +1547,82 @@ fn passwoerter_stehen_verschluesselt_in_der_datei() {
     assert_eq!(new["passwords"]["items"][0]["value"], "");
 }
 
+fn zustand(dir: &std::path::Path) -> String {
+    fs::read_to_string(dir.join("zustand.json")).unwrap()
+}
+
 #[test]
-fn zugangspasswort_setzen_aendern_und_entfernen() {
+fn master_passwort_verschluesselt_die_eintraege() {
     let tmp = Tmp::new();
-    let file = tmp.p("a/neu/zugang.hash");
-    assert!(secrets::set_access(&file, "", "").unwrap_err().starts_with("err.access_empty"));
-    assert!(!file.exists());
+    let dir = tmp.0.join("daten");
+    let key = || Some([7u8; 32]);
+    let items = serde_json::json!([{"key":"1","title":"Bank","user":"ich","value":"geheim"}]);
+    let state = serde_json::json!({"view":"ports","passwords":{"current":"1","items":items}});
+    assert!(secrets::save_state(&dir, state.clone(), key).unwrap());
+    assert!(!secrets::is_protected(&dir).unwrap());
+    assert!(secrets::set_password(&dir, "", "", key).unwrap_err().starts_with("err.access_empty"));
 
-    secrets::set_access(&file, "", "erstes").unwrap();
-    assert!(!fs::read_to_string(&file).unwrap().contains("erstes"));
-    assert!(secrets::access_matches(&file, "erstes").unwrap());
-    assert!(!secrets::access_matches(&file, "anderes").unwrap());
+    // Danach steht nichts mehr lesbar auf der Platte, auch Titel und Benutzername nicht
+    secrets::set_password(&dir, "", "erstes", key).unwrap();
+    let vault = fs::read_to_string(dir.join("tresor.json")).unwrap();
+    for text in ["Bank", "geheim", "erstes"] {
+        assert!(!vault.contains(text) && !zustand(&dir).contains(text), "{text}");
+    }
+    // Die Oberfläche kann beim Speichern keine Einträge an den Tresor vorbei schreiben
+    secrets::save_state(&dir, state.clone(), key).unwrap();
+    assert!(!zustand(&dir).contains("Bank"));
+    assert!(secrets::load_state(&dir, key).unwrap().unwrap().pointer("/passwords/items").is_none());
 
-    // Ändern nur mit dem bisherigen Passwort
-    assert!(secrets::set_access(&file, "falsch", "zweites").unwrap_err().starts_with("err.access_wrong"));
-    assert!(secrets::access_matches(&file, "erstes").unwrap());
-    secrets::set_access(&file, "erstes", "zweites").unwrap();
-    assert!(secrets::access_matches(&file, "zweites").unwrap());
-    assert!(!secrets::access_matches(&file, "erstes").unwrap());
+    // Ohne Schlüsselbund, nur mit dem richtigen Passwort
+    assert!(secrets::unlock(&dir, "falsch", || None).err().unwrap().starts_with("err.access_wrong"));
+    let (open, loaded) = secrets::unlock(&dir, "erstes", || None).unwrap();
+    assert_eq!(loaded, items);
+    let changed = serde_json::json!([{"key":"2","title":"Wiki","value":"neu"}]);
+    secrets::save_entries(&dir, &open, &changed).unwrap();
 
-    // Entfernen nur mit dem gültigen Passwort; danach lässt sich neu festlegen
-    assert!(secrets::remove_access(&file, "erstes").unwrap_err().starts_with("err.access_wrong"));
-    assert!(file.exists());
-    secrets::remove_access(&file, "zweites").unwrap();
-    assert!(!file.exists());
-    secrets::set_access(&file, "", "zweites").unwrap();
+    assert!(secrets::set_password(&dir, "falsch", "zweites", key).is_err());
+    secrets::set_password(&dir, "erstes", "zweites", key).unwrap();
+    assert!(secrets::unlock(&dir, "erstes", key).is_err());
+    assert_eq!(secrets::unlock(&dir, "zweites", key).unwrap().1, changed);
 
-    // Eine beschädigte Datei öffnet nichts und wird nicht einfach überschrieben
-    fs::write(&file, "kaputt").unwrap();
-    assert!(secrets::access_matches(&file, "zweites").is_err());
-    assert!(secrets::set_access(&file, "", "drittes").is_err());
+    // Entfernen: nur mit Passwort und Schlüsselbund, sonst bleibt der Tresor
+    assert!(secrets::remove_password(&dir, "erstes", key).is_err());
+    assert!(secrets::remove_password(&dir, "zweites", || None).unwrap_err().starts_with("err.keychain"));
+    assert!(secrets::is_protected(&dir).unwrap());
+    assert_eq!(secrets::remove_password(&dir, "zweites", key).unwrap(), changed);
+    assert!(!secrets::is_protected(&dir).unwrap());
+    assert!(zustand(&dir).contains("enc:v1:") && !zustand(&dir).contains("\"neu\""));
+    assert_eq!(secrets::load_state(&dir, key).unwrap().unwrap()["passwords"]["items"], changed);
+    // Ein Speichern ohne Einträge (noch nicht an die Oberfläche übergeben) löscht sie nicht
+    secrets::save_state(&dir, serde_json::json!({"passwords":{}}), key).unwrap();
+    assert_eq!(secrets::load_state(&dir, key).unwrap().unwrap()["passwords"]["items"], changed);
+}
+
+#[test]
+fn alte_zugangssperre_wird_zum_tresor() {
+    let tmp = Tmp::new();
+    let dir = tmp.0.join("daten");
+    let key = || Some([7u8; 32]);
+    let items = serde_json::json!([{"key":"1","title":"Bank","value":"geheim"}]);
+    secrets::save_state(&dir, serde_json::json!({"passwords":{"items":items}}), key).unwrap();
+    // Argon2-Hash von „alt“, wie ihn die frühere Version geschrieben hat
+    use argon2::password_hash::{PasswordHasher, SaltString};
+    let salt = SaltString::from_b64("c29tZXNhbHQxMjM0").unwrap();
+    let hash = argon2::Argon2::default().hash_password(b"alt", &salt).unwrap().to_string();
+    fs::write(dir.join("zugang.hash"), hash).unwrap();
+    assert!(secrets::is_protected(&dir).unwrap());
+
+    assert!(secrets::unlock(&dir, "falsch", key).is_err());
+    // Nicht entschlüsselbare Einträge werden nicht übernommen, alles bleibt wie es ist
+    assert!(secrets::unlock(&dir, "alt", || None).err().unwrap().starts_with("err.access_sealed"));
+    assert!(dir.join("zugang.hash").exists() && !dir.join("tresor.json").exists());
+
+    assert_eq!(secrets::unlock(&dir, "alt", key).unwrap().1, items);
+    assert!(!dir.join("zugang.hash").exists() && !zustand(&dir).contains("Bank"));
+    assert_eq!(secrets::unlock(&dir, "alt", key).unwrap().1, items);
+
+    // Ein beschädigter Tresor öffnet nichts und wird nicht überschrieben
+    fs::write(dir.join("tresor.json"), "kaputt").unwrap();
+    assert!(secrets::unlock(&dir, "alt", key).err().unwrap().starts_with("err.vault"));
+    assert!(secrets::set_password(&dir, "alt", "neu", key).is_err());
 }
