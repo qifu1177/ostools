@@ -184,7 +184,7 @@ td.act button { height: 26px; color: var(--mark); }
 .list::-webkit-scrollbar, .table-wrap::-webkit-scrollbar { width: 10px; }
 .list::-webkit-scrollbar-thumb, .table-wrap::-webkit-scrollbar-thumb { background: var(--coast); border: 2px solid var(--deep); }
 .list:focus-visible { outline: none; }
-.row { position: absolute; left: 0; right: 0; height: 28px; display: grid; grid-template-columns: minmax(0,1fr) 84px 122px; align-items: center; }
+.row { position: absolute; left: 0; right: 0; height: 28px; display: grid; grid-template-columns: minmax(0,1fr) 84px 122px; align-items: center; cursor: default; }
 .row > * { padding: 0 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .name { display: flex; align-items: center; gap: 8px; }
 .row .name span { overflow: hidden; text-overflow: ellipsis; }
@@ -347,7 +347,7 @@ mark.find-hit.current { outline: 2px solid var(--mark); }
 .git-link { height: auto; margin-right: 8px; padding: 0; border: 0; background: none; text-decoration: underline; }
 .git-bottom > .git-files { flex: 0 1 auto; max-height: 38%; border-bottom: 1px solid var(--coast); }
 .git-files { overflow: auto; }
-.git-file { display: flex; gap: 8px; height: 22px; align-items: center; padding: 0 8px; white-space: nowrap; }
+.git-file { display: flex; gap: 8px; height: 22px; align-items: center; padding: 0 8px; white-space: nowrap; cursor: default; }
 .git-file span { overflow: hidden; text-overflow: ellipsis; }
 .git-file .code { width: 12px; flex: none; text-align: center; color: var(--mark); }
 .git-file .code.cA { color: var(--add); }
