@@ -36,6 +36,7 @@ const TEXTS = {
   'access.removeHint': ['Die Einträge werden danach wieder mit dem Schlüssel aus dem System-Schlüsselbund verschlüsselt, und „Passwörter“ öffnet sich ohne Abfrage.', 'The entries will then be encrypted with the key from the system keychain again, and “Passwords” will open without asking.', '之后条目将重新使用系统钥匙串中的密钥加密，打开“密码”时不再要求输入密码。'],
   'access.removed': ['Master-Passwort entfernt.', 'Master password removed.', '主密码已移除。'],
   'access.enter': ['Master-Passwort eingeben', 'Enter master password', '请输入主密码'],
+  'access.lock': ['Tresor sperren', 'Lock vault', '锁定保险库'],
   'access.unlock': ['Entsperren', 'Unlock', '解锁'],
   'access.idle': ['Nach {0} Min. ohne Eingabe gesperrt.', 'Locked after {0} min without input.', '{0} 分钟无操作，已锁定。'],
   'err.access_wrong': ['Das Passwort ist falsch.', 'Wrong password.', '密码错误。'],

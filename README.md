@@ -180,8 +180,9 @@ Datei. Ohne Zugriff auf den Schlüsselbund werden neue Passwörter nicht gespeic
 Unter „Einstellungen“ lässt sich ein **Master-Passwort** festlegen, ändern und entfernen (zum Ändern und Entfernen ist das
 bisherige nötig). Damit liegen die Einträge **vollständig** verschlüsselt in `tresor.json` (AES-256-GCM, Schlüssel mit
 Argon2id aus dem Master-Passwort abgeleitet). Gespeichert werden weder Passwort noch Schlüssel. Die Ansicht „Passwörter“
-fragt bei jedem Öffnen danach und sperrt beim Wechsel in eine andere Ansicht sowie nach einiger Zeit ohne Eingabe in der App
-(Maus oder Tastatur; in den Einstellungen 1 bis 60 Minuten wählbar, voreingestellt 5); beim Minimieren sperrt sie nicht sofort. **Ein vergessenes Master-Passwort lässt sich nicht zurücksetzen, die Einträge sind dann verloren.** Beim
+fragt danach, solange der Tresor gesperrt ist. Beim Wechsel in eine andere Ansicht bleibt er offen; gesperrt wird
+von Hand mit dem Schloss-Knopf neben „Neuer Eintrag“, beim Beenden der App sowie nach einiger Zeit ohne Eingabe in der App
+(Maus oder Tastatur; in den Einstellungen 1 bis 60 Minuten wählbar, voreingestellt 5). Beim Minimieren wird nicht sofort gesperrt. **Ein vergessenes Master-Passwort lässt sich nicht zurücksetzen, die Einträge sind dann verloren.** Beim
 Entfernen werden sie wieder wie oben mit dem Schlüsselbund verschlüsselt. Eine Zugangssperre aus einer früheren Version
 (`zugang.hash`) wird beim ersten Entsperren in den Tresor umgewandelt.
 

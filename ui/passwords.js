@@ -32,6 +32,7 @@
   const search = h('input', { type: 'search', oninput: () => renderList() });
   const list = h('div', { class: 'api-list' });
   const newButton = iconBtn('plus', 'pw.new', () => add(), 'ib');
+  const lockButton = iconBtn('lock', 'access.lock', () => close().catch((e) => toast(tr(e.message))), 'ib');
   const main = h('section', { class: 'api-main' });
   // Breite der Liste; wird mit dem Zustand gespeichert, Doppelklick stellt den Standard wieder her.
   const grip = h('div', { class: 'api-grip' });
@@ -45,7 +46,7 @@
   });
   grip.addEventListener('lostpointercapture', () => persist());
   grip.addEventListener('dblclick', () => { delete state.side; applySide(); persist(); });
-  const side = h('aside', { class: 'api-side' }, h('div', { class: 'api-bar' }, search, newButton), list);
+  const side = h('aside', { class: 'api-side' }, h('div', { class: 'api-bar' }, search, newButton, lockButton), list);
 
   // Sperre: Mit Master-Passwort liefert erst dessen Eingabe die Einträge.
   const code = h('input', { type: 'password', autocomplete: 'current-password' });
@@ -79,10 +80,15 @@
     gate.hidden = false;
     code.focus();
   }
+  // Tresor sperren und wieder nach dem Passwort fragen
+  async function close() {
+    lock();
+    setOpen(false);
+    await guard();
+  }
   async function unlock() {
     try {
       const items = await api.access.unlock(code.value);
-      if (currentView !== 'passwords') { lock(); return; }
       state.items = items;
       if (!items.some((x) => x.key === state.current)) state.current = items[0]?.key ?? null;
       vault = true; loaded = true;
@@ -103,12 +109,12 @@
   let lastInput = Date.now();
   async function lockIfIdle() {
     if (!vault || !loaded || Date.now() - lastInput < idleMinutes() * 60 * 1000) return;
-    // Ein offener Dialog kann den Titel eines Eintrags zeigen.
-    if ($('#dialog').open) $('#dialog').close();
-    closeMenu();
-    lock();
-    setOpen(false);
-    await guard();
+    // Ein offener Dialog kann den Titel eines Eintrags zeigen. Dialoge anderer Ansichten bleiben offen.
+    if (currentView === 'passwords') {
+      if ($('#dialog').open) $('#dialog').close();
+      closeMenu();
+    }
+    await close();
     if (!open) wrong.textContent = tr('access.idle', idleMinutes());
   }
   const checkIdle = () => lockIfIdle().catch((e) => toast(tr(e.message)));
@@ -181,6 +187,8 @@
   function render() {
     search.placeholder = tr('pw.search'); search.setAttribute('aria-label', tr('pw.search'));
     setIcon(newButton, 'plus', 'pw.new');
+    setIcon(lockButton, 'lock', 'access.lock');
+    lockButton.hidden = !vault;
     renderList(); renderEditor();
   }
 
@@ -195,18 +203,15 @@
   // Master-Passwort in den Einstellungen gesetzt oder geändert (ohne detail) bzw. entfernt (detail: die Einträge)
   document.addEventListener('access', (e) => {
     vault = !e.detail;
-    if (vault) { lock(); return; }
+    if (vault) { lock(); setOpen(false); return; }
     state.items = e.detail;
     loaded = true;
     persist(); render();
   });
-  // Beim Verlassen der Ansicht das Passwort wieder verbergen und sperren
+  // Beim Verlassen der Ansicht das Passwort wieder verbergen; der Tresor bleibt offen.
   document.addEventListener('view', (e) => {
     if (visible) { visible = false; renderEditor(); }
-    if (e.detail !== 'passwords') {
-      if (vault && loaded) lock();
-      setOpen(false);
-    }
+    if (e.detail !== 'passwords') { if (!open) code.value = ''; }
     else if (!open) guard().catch((err) => toast(tr(err.message)));
   });
 })();
