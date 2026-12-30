@@ -1514,3 +1514,35 @@ fn drag_paths_accepts_only_existing_absolute_paths() {
     assert!(files::drag_paths(&["Cargo.toml".into()]).is_err());
     assert!(files::drag_paths(&[here.clone(), format!("{here}/gibt-es-nicht")]).is_err());
 }
+
+#[test]
+fn passwoerter_stehen_verschluesselt_in_der_datei() {
+    let key = || Some([7u8; 32]);
+    // Auch was wie ein Variablenverweis oder ein Anmeldeverfahren aussieht, ist hier ein Passwort.
+    let plain = serde_json::json!({"passwords":{"items":[
+        {"key":"1","value":"geheim","title":"Mail","user":"ich"},
+        {"key":"2","value":"{{auch-geheim}}","title":"Bank"},
+        {"key":"3","value":"token","title":"Wiki"}]}});
+    let mut stored = plain.clone();
+    assert!(secrets::seal(&mut stored, &serde_json::Value::Null, key));
+    for i in 0..3 {
+        let value = stored["passwords"]["items"][i]["value"].as_str().unwrap();
+        assert!(value.starts_with("enc:v1:"), "{value}");
+    }
+
+    let mut loaded = stored.clone();
+    secrets::open(&mut loaded, key);
+    assert_eq!(loaded, plain);
+
+    // Ohne Schlüssel bleibt Gespeichertes erhalten, auch nach dem Löschen eines früheren Eintrags
+    let mut locked = stored.clone();
+    secrets::open(&mut locked, || None);
+    locked["passwords"]["items"].as_array_mut().unwrap().remove(0);
+    assert!(secrets::seal(&mut locked, &stored, || None));
+    assert_eq!(locked["passwords"]["items"].as_array().unwrap()[..], stored["passwords"]["items"].as_array().unwrap()[1..]);
+
+    // Ohne Schlüssel kommt kein neuer Klartext in die Datei
+    let mut new = plain.clone();
+    assert!(!secrets::seal(&mut new, &serde_json::Value::Null, || None));
+    assert_eq!(new["passwords"]["items"][0]["value"], "");
+}

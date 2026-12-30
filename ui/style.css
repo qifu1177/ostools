@@ -96,6 +96,14 @@ button > svg { display: block; width: 16px; height: 16px; margin: 0 auto; fill: 
 .api-response pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .api-response > .api-body { flex: 1; min-height: 0; overflow: auto; padding: 8px 10px; background: var(--shallow); }
 
+/* Passwörter */
+#view-passwords { flex-direction: row; }
+.pw-form { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 12px 10px; max-width: 640px; }
+.pw-field { display: flex; flex-direction: column; gap: 3px; color: var(--ink-2); }
+.pw-row { display: flex; gap: 8px; }
+.pw-row input { flex: 1; min-width: 0; color: var(--ink); }
+.pw-field textarea { min-height: 90px; resize: vertical; padding: 8px; border: 1px solid var(--coast); border-radius: 3px; background: var(--deep); color: var(--ink); font: inherit; user-select: text; }
+
 /* Portkarte */
 .sounding { flex: none; padding: 18px 18px 0; }
 .chart { position: relative; height: 92px; display: flex; border-bottom: 1px solid var(--ink); }

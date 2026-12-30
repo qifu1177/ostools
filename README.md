@@ -1,6 +1,6 @@
 # Hafenmeister (Rust)
 
-Desktop-Tool für Windows, macOS und Linux: Ports überwachen, Dateien in zwei Fenstern verwalten, mit Git arbeiten und HTTP-APIs testen.
+Desktop-Tool für Windows, macOS und Linux: Ports überwachen, Dateien in zwei Fenstern verwalten, mit Git arbeiten, HTTP-APIs testen und Passwörter verwalten.
 Neubau der Electron-App aus `../hafenmeister` mit Rust und [Tauri 2](https://tauri.app/).
 
 ## Starten aus dem Quellcode
@@ -167,6 +167,16 @@ auf Variablen verweisen (`Bearer {{token}}`), bleiben lesbar. Ohne Zugriff auf d
 Werte nicht gespeichert. Tokens, die direkt in der URL oder im Body stehen oder in Headern, Parametern und Formularfeldern mit anderen Namen, bleiben
 unverschlüsselt, ebenso alles andere in der Datei.
 
+## Passwörter
+
+Der Menüpunkt „Passwörter“ (Schlüssel-Symbol) speichert Einträge mit Titel, Benutzername, Passwort, Adresse und Notiz,
+mit Suche über Titel, Benutzername und Adresse sowie Knöpfen zum Kopieren.
+
+Die Einträge liegen in `zustand.json` im App-Datenordner. Verschlüsselt (AES-256-GCM, Schlüssel im System-Schlüsselbund)
+ist **nur das Passwort**; Titel, Benutzername, Adresse und Notiz stehen im Klartext in der Datei. Ohne Zugriff auf den
+Schlüsselbund werden neue Passwörter nicht gespeichert. Es gibt kein Master-Passwort: Wer die App unter deinem Konto
+öffnet, sieht die Passwörter. Ein kopiertes Passwort bleibt in der Zwischenablage, bis etwas anderes kopiert wird.
+
 ## Vorschau
 
 F3 oder der Knopf „Vorschau“ zeigt rechts die links ausgewählte Datei: Bild, Video, PDF, Markdown oder Text.
@@ -187,6 +197,7 @@ die Ansicht, nicht Esc.
 - `src/net.rs`: Ports lesen (netstat/lsof), scannen, Prozesse beenden
 - `src/files.rs`: Ordner lesen, kopieren, verschieben
 - `src/archive.rs`: Ordner als Zip packen und entpacken
+- `ui/passwords.js`: Passwortverwaltung (Verschlüsselung in `src/secrets.rs`)
 - `src/preview.rs`: Text lesen und speichern, Markdown in HTML wandeln
 - `src/api.rs`: HTTP-Anfragen senden, Swagger/OpenAPI einlesen (Oberfläche: `ui/apitest.js`)
 - `src/term.rs`: Shell im Pseudoterminal (Oberfläche: `ui/terminal.js`)

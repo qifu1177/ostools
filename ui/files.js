@@ -685,6 +685,8 @@
   async function start() {
     const state = await api.loadState().catch(() => null);
     canSave = true;
+    // Vor dem nächsten await: Ein Speichern dazwischen darf die Passwörter nicht leeren.
+    initPasswords(state?.passwords);
     places = await api.files.places().catch(() => places);
     const home = places.folders[0]?.path || places.drives[0]?.path || '/';
     initSettings(state?.settings);
@@ -705,7 +707,7 @@
     });
     started = true;
     setFocus(s?.focus === 1 ? 1 : 0);
-    showView(['files', 'api', 'settings'].includes(state?.view) ? state.view : 'ports');
+    showView(['files', 'api', 'passwords', 'settings'].includes(state?.view) ? state.view : 'ports');
   }
   document.addEventListener('view', (e) => { if (e.detail === 'files' && started) { panes.forEach(rows); focusPane(panes[focus]); } });
   document.addEventListener('lang', () => {
