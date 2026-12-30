@@ -195,7 +195,7 @@ Text und Markdown (UTF-8, bis 2 MB) lassen sich bearbeiten und speichern, ebenso
 und 64 Megapixel): drehen, spiegeln, zuschneiden, Größe ändern, Freihand, Pfeil, Rechteck und Text, mit Rückgängig
 (Strg/Cmd+Z) und Wiederholen (Strg/Cmd+Umschalt+Z oder Strg/Cmd+Y). Speichern überschreibt das Original und fragt nach, wenn die Datei inzwischen geändert wurde. Dabei
 gehen Aufnahmedaten (EXIF, etwa Datum und GPS), Farbprofil und 16-Bit-Farbtiefe verloren; JPEG wird neu komprimiert. Animierte PNG sowie andere
-Bildformate werden nur angezeigt. Solange die Vorschau offen ist,
+Bildformate werden nur angezeigt. Bei jedem Bild kopiert ein Knopf in der Kopfzeile den vollständigen Pfad. Solange die Vorschau offen ist,
 ist das Übertragen ins rechte Fenster gesperrt. Welche Bild- und Videoformate laufen, hängt vom Webview des
 Systems ab; unter Linux zeigt WebKitGTK keine PDFs an.
 

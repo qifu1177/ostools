@@ -30,6 +30,7 @@
   const button = (icon, key, run, cls = '') => iconBtn(icon, key, run, `ib ${cls}`);
   const ui = {
     name: h('strong'),
+    copy: button('copy', 'files.copyPath', () => api.copyText(file.path).then(() => toast(tr('files.pathCopied'))).catch((e) => toast(e.message))),
     mode: button('rename', 'preview.edit', () => toggleMode()),
     discard: button('discard', 'preview.discard', () => discard()),
     save: button('save', 'preview.save', () => save().then(() => update(latest)), 'primary'),
@@ -40,7 +41,7 @@
   const find = createFind(ui.body, ui.area);
   let full = false;     // Vorschau füllt das ganze Fenster
   ui.full = button('expand', 'preview.full', () => setFull(!full));
-  const head = h('div', { class: 'preview-head' }, ui.name, find.button, ui.mode, ui.discard, ui.save, ui.full);
+  const head = h('div', { class: 'preview-head' }, ui.name, ui.copy, find.button, ui.mode, ui.discard, ui.save, ui.full);
   el.replaceChildren(head, find.bar, ui.hint, ui.body);
   translate(el);
 
@@ -53,6 +54,7 @@
     if (picture) picture.el.inert = saving;
     ui.name.textContent = file?.name ?? tr('preview.title');
     ui.name.title = file?.path ?? '';
+    ui.copy.hidden = !file || kindOf(file.name) !== 'image';
     ui.mode.hidden = !file || !(imageType(file.name) || (doc && kindOf(file.name) === 'markdown'));
     setIcon(ui.mode, editing ? 'eye' : 'rename', editing ? 'preview.render' : 'preview.edit');
     ui.save.hidden = ui.discard.hidden = !doc;
