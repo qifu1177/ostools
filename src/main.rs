@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use hafenmeister::{api, files, git, msg, net, preview, secrets, term};
+use hafenmeister::{api, archive, files, git, msg, net, preview, secrets, term};
 use notify::{RecursiveMode, Watcher};
 use serde::Serialize;
 use serde_json::Value;
@@ -130,6 +130,23 @@ async fn files_transfer(
     let event_id = id.clone();
     job(jobs, id, move |cancel| {
         files::transfer(&req, &|data| drop(app.emit("transfer", WithId { id: event_id.clone(), data })), cancel)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn files_zip(app: AppHandle, jobs: State<'_, Jobs>, id: String, sources: Vec<String>, dest: String) -> Result<archive::Archived, String> {
+    let event_id = id.clone();
+    job(jobs, id, move |cancel| {
+        archive::zip(&sources, &dest, &|data| drop(app.emit("transfer", WithId { id: event_id.clone(), data })), cancel)
+    })
+    .await
+}
+#[tauri::command]
+async fn files_unzip(app: AppHandle, jobs: State<'_, Jobs>, id: String, sources: Vec<String>, dest: String) -> Result<archive::Archived, String> {
+    let event_id = id.clone();
+    job(jobs, id, move |cancel| {
+        archive::unzip(&sources, &dest, &|data| drop(app.emit("transfer", WithId { id: event_id.clone(), data })), cancel)
     })
     .await
 }
@@ -427,6 +444,8 @@ fn main() {
             files_rename,
             files_conflicts,
             files_transfer,
+            files_zip,
+            files_unzip,
             files_trash,
             files_open,
             files_reveal,

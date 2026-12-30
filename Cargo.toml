@@ -13,6 +13,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 aes-gcm = "0.10"
 arboard = "3"
+chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
 filetime = "0.2"
 fs4 = "0.13"
 keyring = { version = "3", features = ["apple-native", "windows-native", "async-secret-service", "async-io", "crypto-rust"] }
@@ -28,6 +29,7 @@ tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
 trash = "5"
 ureq = { version = "3", features = ["platform-verifier"] }
+zip = { version = "9.10.1", default-features = false, features = ["deflate", "chrono"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

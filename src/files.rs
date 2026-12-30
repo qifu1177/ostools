@@ -8,7 +8,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-fn explain(e: &io::Error) -> String {
+pub(crate) fn explain(e: &io::Error) -> String {
     #[cfg(unix)]
     if e.raw_os_error() == Some(libc::EMFILE) {
         return "io.too_many_open".into();
@@ -32,7 +32,7 @@ fn explain(e: &io::Error) -> String {
     .into()
 }
 
-trait Explain<T> {
+pub(crate) trait Explain<T> {
     fn explained(self) -> Result<T, String>;
 }
 impl<T> Explain<T> for io::Result<T> {
@@ -44,12 +44,12 @@ impl<T> Explain<T> for io::Result<T> {
 fn show(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
-fn base(p: &Path) -> String {
+pub(crate) fn base(p: &Path) -> String {
     p.file_name().map_or_else(|| show(p), |n| n.to_string_lossy().into_owned())
 }
 
 /// Metadaten ohne Verknüpfungen zu folgen; None, wenn nichts da ist.
-fn lstat(p: &Path) -> io::Result<Option<Metadata>> {
+pub(crate) fn lstat(p: &Path) -> io::Result<Option<Metadata>> {
     match fs::symlink_metadata(p) {
         Ok(m) => Ok(Some(m)),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
@@ -351,7 +351,7 @@ pub fn rename(src: &str, name: &str) -> Result<String, String> {
     Ok(n.into())
 }
 
-fn unique_path(p: &Path) -> io::Result<PathBuf> {
+pub(crate) fn unique_path(p: &Path) -> io::Result<PathBuf> {
     let part = |s: Option<&std::ffi::OsStr>| s.map(|x| x.to_string_lossy().into_owned());
     let is_dir = fs::metadata(p).is_ok_and(|m| m.is_dir());
     let (stem, tail) = match part(p.extension()) {

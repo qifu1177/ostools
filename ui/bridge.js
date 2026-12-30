@@ -26,6 +26,8 @@
       rename: (src, name) => call('files_rename', { src, name }),
       conflicts: (sources, dest) => call('files_conflicts', { sources, dest }),
       transfer: (id, req) => call('files_transfer', { id, req }),
+      zip: (id, sources, dest) => call('files_zip', { id, sources, dest }),
+      unzip: (id, sources, dest) => call('files_unzip', { id, sources, dest }),
       trash: (paths) => call('files_trash', { paths }),
       open: (path) => call('files_open', { path }),
       reveal: (path) => call('files_reveal', { path }),

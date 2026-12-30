@@ -18,6 +18,7 @@
     return `${n.toLocaleString(locale(), { maximumFractionDigits: n < 10 ? 1 : 0 })} ${u[i]}`;
   }
   const things = (n) => trn('files.items', n);
+  const isZip = (x) => !x.dir && /\.zip$/i.test(x.name);
 
   let places = { folders: [], drives: [] };
   let focus = 0;
@@ -104,7 +105,10 @@
     const none = !selected(p).length;
     const blocked = preview.isOpen() || Boolean(tabOf(other(p))?.tool);
     $('#do-copy').disabled = none || blocked; $('#do-move').disabled = none || blocked;
+    const s = selected(p);
+    $('#do-zip').disabled = none || blocked; $('#do-unzip').disabled = none || blocked || !s.every(isZip);
     const to = tabOf(other(p))?.path;
+    $('#do-zip').title = tr('files.zipTo', to); $('#do-unzip').title = tr('files.unzipTo', to);
     $('#do-copy').title = `${tr('files.copyTo', to)} (F5)`; $('#do-move').title = `${tr('files.moveTo', to)} (F6)`;
     for (const q of panes) { if (!tabOf(q)) continue; const n = selected(q).length; q.ui.rename.disabled = n !== 1; q.ui.trash.disabled = !n; }
     if (preview.isOpen()) { const s = selected(panes[0]); preview.update(s.length === 1 && !s[0].dir ? s[0] : null); }
@@ -497,17 +501,48 @@
   const running = new Map();
   api.files.onTransfer((u) => running.get(u.id)?.(u));
 
+  // Der Tab im anderen Fenster, sofern dorthin geschrieben werden kann.
+  function target(p) {
+    if (preview.isOpen()) { toast(tr('preview.blocked')); return null; }
+    const dest = tabOf(other(p));
+    if (dest.tool) { toast(tr(`${dest.tool.kind}.blocked`)); return null; }
+    if (dest.error) { showError(tr('files.noTarget'), new Error(dest.error)); return null; }
+    return dest;
+  }
   function send(mode) {
     const p = panes[focus]; const s = selected(p); if (!s.length) return;
-    if (preview.isOpen()) { toast(tr('preview.blocked')); return; }
-    const dest = tabOf(other(p));
-    if (dest.tool) { toast(tr(`${dest.tool.kind}.blocked`)); return; }
-    if (dest.error) { showError(tr('files.noTarget'), new Error(dest.error)); return; }
+    const dest = target(p); if (!dest) return;
     if (dest.path === tabOf(p).path) { toast(tr('files.sameFolder')); return; }
     transfer(s.map((x) => x.path), dest.path, mode);
   }
   $('#do-copy').onclick = () => send('copy');
   $('#do-move').onclick = () => send('move');
+
+  // kind: 'zip' oder 'unzip'; das Ergebnis landet im anderen Fenster.
+  async function archive(kind) {
+    const p = panes[focus]; const s = selected(p);
+    if (!s.length || (kind === 'unzip' && !s.every(isZip))) return;
+    const dest = target(p)?.path; if (!dest) return;
+    const paths = outer(s.map((x) => x.path));
+    // Im Archiv dürfen auf oberster Ebene keine zwei Einträge gleich heißen.
+    if (kind === 'zip' && new Set(paths.map((x) => x.split(/[\\/]/).pop())).size < paths.length) { toast(tr('files.sameNames')); return; }
+    const id = crypto.randomUUID();
+    const label = h('span', {}, tr(`files.${kind}ping`, things(paths.length), dest)); const bar = h('progress', { max: '1' });
+    const job = h('div', { class: 'job' }, label, bar, iconBtn('close', 'dialog.cancel', () => api.cancel(id), 'ib'));
+    const later = setTimeout(() => $('#jobs').append(job), 250);
+    running.set(id, (u) => { if (u.total) bar.value = Math.min(1, u.done / u.total); label.textContent = `${tr(`files.${kind}`)}: ${u.current}, ${tr('files.progress', size(u.done), size(u.total))}`; });
+    try {
+      let r;
+      try { r = await api.files[kind](id, paths, dest); } finally { clearTimeout(later); job.remove(); running.delete(id); }
+      await refresh(r.names, dest);
+      const skipped = r.skipped ? tr('files.skipped', r.skipped) : '';
+      if (r.errors.length) await ask({ title: tr('files.notUnzipped', things(r.errors.length)), body: h('ul', {}, r.errors.slice(0, 100).map((x) => h('li', {}, `${x.name}: ${tr(x.why)}`))) });
+      else if (r.aborted) toast(tr(`files.${kind}Aborted`));
+      else toast(`${tr(`files.${kind}ped`, r.names.length === 1 ? tr('files.quoted', r.names[0]) : things(r.names.length))}${skipped}${tr('files.end')}`);
+    } catch (e) { showError(tr(`files.${kind}Failed`), e); refresh(); }
+  }
+  $('#do-zip').onclick = () => archive('zip');
+  $('#do-unzip').onclick = () => archive('unzip');
 
   async function doMkdir(p) {
     const dir = tabOf(p).path;
@@ -555,7 +590,9 @@
       ...(x.dir ? [{ label: tr('files.openNewTab'), run: () => addTab(p, x.path) }, { label: tr(`files.open${side}`), disabled: preview.isOpen(), run: () => addTab(there, x.path) }] : []),
       ...(searching(tabOf(p)) ? [{ label: tr('files.showInFolder'), run: () => showInFolder(p, x) }] : []),
       { label: tr('files.reveal'), run: () => api.files.reveal(x.path) }, '-',
-      { label: tr(`files.copy${side}`), key: 'F5', disabled: blocked, run: () => send('copy') }, { label: tr(`files.move${side}`), key: 'F6', disabled: blocked, run: () => send('move') }, '-',
+      { label: tr(`files.copy${side}`), key: 'F5', disabled: blocked, run: () => send('copy') }, { label: tr(`files.move${side}`), key: 'F6', disabled: blocked, run: () => send('move') },
+      { label: tr(`files.zip${side}`), disabled: blocked, run: () => archive('zip') },
+      ...(s.every(isZip) ? [{ label: tr(`files.unzip${side}`), disabled: blocked, run: () => archive('unzip') }] : []), '-',
       { label: tr('files.copy'), key: ctrl('C'), run: () => setClip(p, 'copy') }, { label: tr('files.cut'), key: ctrl('X'), run: () => setClip(p, 'move') },
       { label: tr('files.copyPath'), run: () => { api.copyText(s.map((y) => y.path).join('\n')); toast(tr('files.pathCopied')); } }, '-',
       { label: tr('files.rename'), key: 'F2', disabled: s.length !== 1, run: () => doRename(p) }, { label: tr('files.delete'), key: tr('key.del'), run: () => doTrash(p) },

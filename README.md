@@ -54,6 +54,16 @@ nach einem Neustart erhalten. Im Raster bewegen die Pfeiltasten die Auswahl in a
 | Strg+H | Punktdateien zeigen oder ausblenden |
 | Beim Ablegen Strg / Umschalt | Direkt kopieren / verschieben, ohne Rückfrage |
 
+## Zip
+
+Die beiden Knöpfe unter „Verschieben“ in der mittleren Spalte (auch im Kontextmenü) arbeiten wie Kopieren vom aktiven ins
+andere Fenster: Der eine packt die Auswahl in eine neue Zip-Datei, der andere entpackt ausgewählte Zip-Dateien.
+Vorhandenes wird nie überschrieben, bei belegtem Namen wird eine Nummer angehängt. Liegt im Archiv alles in einem
+Ordner, entsteht genau dieser, sonst ein Ordner mit dem Namen der Zip-Datei.
+
+Verknüpfungen innerhalb gepackter Ordner und in Archiven werden ausgelassen. Passwortgeschützte Archive und andere
+Verfahren als Stored und Deflate werden nicht unterstützt.
+
 ## Suche
 
 Das Feld „Filtern“ wirkt auf den geöffneten Ordner und versteht dieselben Platzhalter wie die Suche. Mit dem Lupen-Knopf daneben (oder Strg+Umschalt+F) sucht es
@@ -160,11 +170,12 @@ die Ansicht, nicht Esc.
 - `src/main.rs`: Fenster und Tauri-Commands
 - `src/net.rs`: Ports lesen (netstat/lsof), scannen, Prozesse beenden
 - `src/files.rs`: Ordner lesen, kopieren, verschieben
+- `src/archive.rs`: Ordner als Zip packen und entpacken
 - `src/preview.rs`: Text lesen und speichern, Markdown in HTML wandeln
 - `src/api.rs`: HTTP-Anfragen senden, Swagger/OpenAPI einlesen (Oberfläche: `ui/apitest.js`)
 - `src/term.rs`: Shell im Pseudoterminal (Oberfläche: `ui/terminal.js`)
 - `src/git.rs`: Git-Befehle aufrufen und auswerten (Oberfläche: `ui/git.js`)
-- `tests/core.rs`: Tests für `net`, `files`, `preview`, `term`, `git` und `api`
+- `tests/core.rs`: Tests für `net`, `files`, `archive`, `preview`, `term`, `git` und `api`
 - `ui/i18n.js`: alle Texte in drei Sprachen. Das Backend schickt nur Schlüssel (`msg()` in `src/lib.rs`).
 - `ui/`: Oberfläche. `bridge.js` stellt `window.api` bereit, `dnd.js` übernimmt Ziehen und Ablegen.
   Schrift: Archivo (SIL Open Font License)

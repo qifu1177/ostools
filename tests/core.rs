@@ -1,4 +1,5 @@
 use hafenmeister::api;
+use hafenmeister::archive::{self, Archived};
 use hafenmeister::files::{self, Clash, Conflict, Mode, TransferRequest, TransferResult};
 use hafenmeister::net::{self, EndRequest, ScanRequest};
 use hafenmeister::git::{self, Action, ResetMode, Target};
@@ -1289,4 +1290,103 @@ fn git_ignorieren() {
     for path in ["gibt-es-nicht/", "../", "/"] {
         assert!(ignore(&[path]).unwrap_err().starts_with("err.git_name"), "{path:?}");
     }
+}
+
+fn pack(sources: &[String], dest: &str) -> Result<Archived, String> {
+    archive::zip(sources, dest, &|_| {}, &AtomicBool::new(false))
+}
+fn unpack(sources: &[String], dest: &str) -> Archived {
+    archive::unzip(sources, dest, &|_| {}, &AtomicBool::new(false)).unwrap()
+}
+/// Zip mit beliebigen Eintragsnamen, wie es fremde Programme liefern könnten.
+fn raw_zip(path: PathBuf, names: &[&str]) {
+    let mut w = zip::ZipWriter::new(fs::File::create(path).unwrap());
+    for name in names {
+        w.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+        std::io::Write::write_all(&mut w, b"x").unwrap();
+    }
+    w.finish().unwrap();
+}
+fn count(dir: PathBuf) -> usize {
+    fs::read_dir(dir).unwrap().count()
+}
+
+#[test]
+fn zip_packt_ordner_und_entpackt_ihn_wieder() {
+    let d = Tmp::new();
+    fs::create_dir_all(d.p("a/o/u/leer")).unwrap();
+    fs::write(d.p("a/o/ü.txt"), "neu".repeat(1000)).unwrap();
+    fs::write(d.p("a/o/u/.punkt"), "p").unwrap();
+    let old = filetime::FileTime::from_unix_time(1_600_000_000, 0);
+    filetime::set_file_mtime(d.p("a/o/ü.txt"), old).unwrap();
+    let packed = pack(&[d.s("a/o")], &d.s("b")).unwrap();
+    assert_eq!(packed.names, ["o.zip"]);
+    // Vorhandenes wird nicht überschrieben.
+    assert_eq!(pack(&[d.s("a/o")], &d.s("b")).unwrap().names, ["o (2).zip"]);
+    let out = unpack(&[d.s("b/o.zip")], &d.s("b"));
+    assert!(out.errors.is_empty());
+    assert_eq!(out.names, ["o"]);
+    assert_eq!(d.read("b/o/ü.txt"), "neu".repeat(1000));
+    assert_eq!(d.read("b/o/u/.punkt"), "p");
+    assert!(d.p("b/o/u/leer").is_dir());
+    let time = filetime::FileTime::from_last_modification_time(&fs::metadata(d.p("b/o/ü.txt")).unwrap());
+    assert_eq!(time.unix_seconds(), 1_600_000_000);
+    assert_eq!(unpack(&[d.s("b/o.zip")], &d.s("b")).names, ["o (2)"]);
+    // Keine Zwischendateien
+    assert_eq!(count(d.p("b")), 4);
+}
+
+#[test]
+fn zip_mit_mehreren_eintraegen() {
+    let d = Tmp::new();
+    fs::write(d.p("a/x.txt"), "x").unwrap();
+    fs::write(d.p("a/y.txt"), "y").unwrap();
+    assert_eq!(pack(&[d.s("a/x.txt"), d.s("a/y.txt")], &d.s("b")).unwrap().names, ["a.zip"]);
+    // Ohne gemeinsamen Ordner im Archiv entsteht einer mit dessen Namen.
+    assert_eq!(unpack(&[d.s("b/a.zip")], &d.s("b")).names, ["a"]);
+    assert_eq!(d.read("b/a/y.txt"), "y");
+}
+
+#[test]
+fn zip_nicht_in_sich_selbst_und_abbruch_hinterlaesst_nichts() {
+    let d = Tmp::new();
+    fs::create_dir_all(d.p("a/o/u")).unwrap();
+    fs::write(d.p("a/o/x"), "x").unwrap();
+    assert!(pack(&[d.s("a/o")], &d.s("a/o/u")).is_err());
+    assert_eq!(count(d.p("a/o/u")), 0);
+    let stop = AtomicBool::new(true);
+    assert!(archive::zip(&[d.s("a/o")], &d.s("b"), &|_| {}, &stop).unwrap().aborted);
+    raw_zip(d.p("a/z.zip"), &["f"]);
+    assert!(archive::unzip(&[d.s("a/z.zip")], &d.s("b"), &|_| {}, &stop).unwrap().aborted);
+    assert_eq!(count(d.p("b")), 0);
+}
+
+#[test]
+fn entpacken_lehnt_boese_und_kaputte_archive_ab() {
+    let d = Tmp::new();
+    raw_zip(d.p("a/boese.zip"), &["gut", "../../raus"]);
+    fs::write(d.p("a/kaputt.zip"), "kein Zip").unwrap();
+    // Doppelter Pfad: Datei und Ordner gleichen Namens brechen erst beim Schreiben ab.
+    raw_zip(d.p("a/doppelt.zip"), &["f", "f/g"]);
+    raw_zip(d.p("a/gut.zip"), &["o/f", "__MACOSX/o/._f"]);
+    let out = unpack(&[d.s("a/boese.zip"), d.s("a/kaputt.zip"), d.s("a/doppelt.zip"), d.s("a/gut.zip")], &d.s("b"));
+    assert_eq!(out.errors.len(), 3);
+    assert_eq!(out.names, ["o"]);
+    assert_eq!(count(d.p("b")), 1);
+    assert!(!d.p("raus").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn zip_laesst_verknuepfungen_aus_und_behaelt_rechte() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let d = Tmp::new();
+    fs::create_dir(d.p("a/o")).unwrap();
+    fs::write(d.p("a/o/run"), "#!").unwrap();
+    fs::set_permissions(d.p("a/o/run"), fs::Permissions::from_mode(0o755)).unwrap();
+    symlink(d.p("a"), d.p("a/o/link")).unwrap();
+    assert_eq!(pack(&[d.s("a/o")], &d.s("b")).unwrap().skipped, 1);
+    unpack(&[d.s("b/o.zip")], &d.s("b"));
+    assert_eq!(fs::metadata(d.p("b/o/run")).unwrap().permissions().mode() & 0o777, 0o755);
+    assert!(fs::symlink_metadata(d.p("b/o/link")).is_err());
 }
