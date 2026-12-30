@@ -446,6 +446,8 @@ const TEXTS = {
   'api.chooseFile': ['Datei wählen …', 'Choose file …', '选择文件 …'],
   'api.chooseAgain': ['{0} – erneut wählen', '{0} – choose again', '{0} – 请重新选择'],
   'api.noFile': ['Wähle die Datei für „{0}“ oder schalte die Zeile ab.', 'Choose the file for “{0}” or turn the row off.', '请为“{0}”选择文件，或停用该行。'],
+  'api.locked': ['Gespeichert, aber nicht entschlüsselbar', 'Stored but cannot be decrypted', '已保存，但无法解密'],
+  'err.keychain': ['Kein Zugriff auf den Schlüsselbund: Neue Werte von Variablen werden nicht gespeichert.', 'No access to the keychain: new variable values are not saved.', '无法访问钥匙串：新的变量值不会保存。'],
   'api.filesBig': ['Die Dateien sind zusammen größer als 20 MB.', 'The files are larger than 20 MB in total.', '文件总大小超过 20 MB。'],
   'api.fillPath': ['Ersetze zuerst {0} in der URL durch einen Wert.', 'First replace {0} in the URL with a value.', '请先将 URL 中的 {0} 替换为实际值。'],
   'api.binary': ['Die Antwort ist kein Text.', 'The response is not text.', '响应不是文本。'],

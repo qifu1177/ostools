@@ -3,6 +3,7 @@ use hafenmeister::files::{self, Clash, Conflict, Mode, TransferRequest, Transfer
 use hafenmeister::net::{self, EndRequest, ScanRequest};
 use hafenmeister::git::{self, Action, ResetMode, Target};
 use hafenmeister::preview;
+use hafenmeister::secrets;
 use hafenmeister::term;
 use std::fs;
 use std::io::{BufRead, BufReader};
@@ -1124,4 +1125,36 @@ fn api_ohne_body() {
         // Ohne Längenangabe dürfte der Server nicht auf einen Body warten müssen.
         assert!(!got.contains("transfer-encoding"), "{got}");
     }
+}
+
+#[test]
+fn tokens_verschluesselt_speichern() {
+    let key = || Some([7u8; 32]);
+    let plain = serde_json::json!({"view":"api","api":{"envs":[{"id":"e","vars":[{"key":"token","value":"geheim ä"},{"key":"leer","value":""}]}]}});
+    let mut stored = plain.clone();
+    assert!(secrets::seal(&mut stored, &serde_json::Value::Null, key));
+    let text = stored.to_string();
+    assert!(!text.contains("geheim") && text.contains("enc:v1:"), "{text}");
+
+    let mut loaded = stored.clone();
+    secrets::open(&mut loaded, key);
+    assert_eq!(loaded, plain);
+
+    // Falscher oder fehlender Schlüssel: nichts anzeigen, beim Speichern aber nichts verlieren
+    for wrong in [Some([8u8; 32]), None] {
+        let mut locked = stored.clone();
+        secrets::open(&mut locked, || wrong);
+        assert_eq!(locked["api"]["envs"][0]["vars"][0]["value"], "");
+        assert!(secrets::seal(&mut locked, &stored, || None));
+        assert_eq!(locked, stored);
+    }
+
+    // Ohne Schlüssel kommt kein neuer Klartext in die Datei, der bisherige Inhalt bleibt
+    let mut changed = plain.clone();
+    changed["api"]["envs"][0]["vars"][0]["value"] = "neu".into();
+    let mut kept = changed.clone();
+    assert!(!secrets::seal(&mut kept, &stored, || None));
+    assert_eq!(kept, stored);
+    assert!(!secrets::seal(&mut changed, &serde_json::Value::Null, || None));
+    assert_eq!(changed["api"]["envs"][0]["vars"][0]["value"], "");
 }

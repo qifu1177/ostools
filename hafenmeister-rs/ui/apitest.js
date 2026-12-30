@@ -92,7 +92,7 @@
   }
 
   function field(item, key, props) {
-    const input = h('input', { spellcheck: 'false', oninput: (e) => { item[key] = e.target.value; persist(); if (key !== 'value') renderList(); }, ...props });
+    const input = h('input', { spellcheck: 'false', oninput: (e) => { item[key] = e.target.value; if (key === 'value') delete item.sealed; persist(); if (key !== 'value') renderList(); }, ...props });
     input.value = item[key];
     return input;
   }
@@ -147,7 +147,7 @@
       h('div', { class: 'api-bar' }, named(env, 'name', 'api.envName'), iconBtn('trash', 'api.deleteEnv', () => removeEnv(env), 'ib')),
       h('p', { class: 'api-hint' }, tr('api.envHint')),
       h('div', { class: 'api-editor api-vars' },
-        ...env.vars.map((row, i) => h('div', { class: 'api-pair api-var' }, named(row, 'key', 'api.key'), named(row, 'value', 'api.value'),
+        ...env.vars.map((row, i) => h('div', { class: 'api-pair api-var' }, named(row, 'key', 'api.key'), named(row, 'value', row.sealed && !row.value ? 'api.locked' : 'api.value'),
           iconBtn('close', 'api.removeRow', () => { env.vars.splice(i, 1); persist(); renderEditor(); }, 'ib'))),
         h('button', { type: 'button', onclick: () => { env.vars.push({ key: '', value: '' }); persist(); renderEditor(); } }, tr('api.addRow'))));
   }
