@@ -34,9 +34,11 @@ window.createFind = (body, area) => {
   }
 
   // Im Regex-Modus stehen $1, $<name>, $& und $$ für Gruppe, ganzen Treffer und Dollarzeichen; was auf keine Gruppe passt, bleibt stehen.
+  // \n, \t und \\ stehen für Zeilenumbruch, Tab und Backslash. Alles in einem Durchgang, damit Text aus Gruppen unverändert bleibt.
   function replacement(m) {
     if (!regex) return into.value;
-    return into.value.replace(/\$(\$|&|\d{1,2}|<([^>]*)>)/g, (all, key, name) => {
+    return into.value.replace(/\\([nt\\])|\$(\$|&|\d{1,2}|<([^>]*)>)/g, (all, esc, key, name) => {
+      if (esc) return { n: '\n', t: '\t', '\\': '\\' }[esc];
       if (key === '$') return '$';
       if (key === '&') return m[0];
       if (name !== undefined) return m.groups && Object.hasOwn(m.groups, name) ? m.groups[name] ?? '' : all;

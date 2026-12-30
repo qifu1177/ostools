@@ -360,7 +360,7 @@ fn suche_findet_dateien_und_ordner_in_unterordnern() {
     fs::write(tmp.p("a/Bericht/tief/bericht.txt"), "x").unwrap();
     fs::write(tmp.p("a/.geheim/bericht.log"), "x").unwrap();
     fs::write(tmp.p("a/anderes.txt"), "x").unwrap();
-    let find = |query: &str, hidden| files::search(&tmp.s("a"), query, false, hidden, &AtomicBool::new(false)).unwrap();
+    let find = |query: &str, hidden| files::search(&tmp.s("a"), query, false, false, hidden, &AtomicBool::new(false)).unwrap();
     let names = |query: &str, hidden| {
         let mut n: Vec<String> = find(query, hidden).entries.into_iter().map(|e| e.name.replace('\\', "/")).collect();
         n.sort();
@@ -369,8 +369,8 @@ fn suche_findet_dateien_und_ordner_in_unterordnern() {
     assert_eq!(names("BERICHT", false), ["Bericht", "Bericht/tief/bericht.txt"]);
     assert_eq!(names("bericht", true), [".geheim/bericht.log", "Bericht", "Bericht/tief/bericht.txt"]);
     assert!(names("  ", true).is_empty());
-    assert!(files::search(&tmp.s("a"), "bericht", false, true, &AtomicBool::new(true)).unwrap().entries.is_empty());
-    assert!(files::search(&tmp.s("fehlt"), "x", false, true, &AtomicBool::new(false)).is_err());
+    assert!(files::search(&tmp.s("a"), "bericht", false, false, true, &AtomicBool::new(true)).unwrap().entries.is_empty());
+    assert!(files::search(&tmp.s("fehlt"), "x", false, false, true, &AtomicBool::new(false)).is_err());
 }
 
 #[test]
@@ -381,7 +381,7 @@ fn suche_versteht_platzhalter() {
         fs::write(tmp.p(f), "").unwrap();
     }
     let names = |query: &str| {
-        let r = files::search(&tmp.s("a"), query, false, false, &AtomicBool::new(false)).unwrap();
+        let r = files::search(&tmp.s("a"), query, false, false, false, &AtomicBool::new(false)).unwrap();
         let mut n: Vec<String> = r.entries.into_iter().map(|e| e.name.replace('\\', "/")).collect();
         n.sort();
         n
@@ -401,7 +401,7 @@ fn suche_versteht_regex() {
     for f in ["a/IMG_001.jpg", "a/sub/img_22.png", "a/notiz (1).txt", "a/übel.md"] {
         fs::write(tmp.p(f), "").unwrap();
     }
-    let find = |query: &str| files::search(&tmp.s("a"), query, true, false, &AtomicBool::new(false));
+    let find = |query: &str| files::search(&tmp.s("a"), query, true, false, false, &AtomicBool::new(false));
     let names = |query: &str| {
         let mut n: Vec<String> = find(query).unwrap().entries.into_iter().map(|e| e.name.replace('\\', "/")).collect();
         n.sort();
@@ -415,7 +415,39 @@ fn suche_versteht_regex() {
     assert!(names("").is_empty());
     assert_eq!(find("(").unwrap_err(), "err.regex");
     // Ohne den Schalter bleibt alles wörtlich.
-    assert!(files::search(&tmp.s("a"), r"img_\d+", false, false, &AtomicBool::new(false)).unwrap().entries.is_empty());
+    assert!(files::search(&tmp.s("a"), r"img_\d+", false, false, false, &AtomicBool::new(false)).unwrap().entries.is_empty());
+}
+
+#[test]
+fn suche_findet_text_in_dateien() {
+    let tmp = Tmp::new();
+    fs::create_dir_all(tmp.p("a/sub/Nadel")).unwrap();
+    fs::create_dir_all(tmp.p("a/.geheim")).unwrap();
+    fs::write(tmp.p("a/eins.txt"), "\u{feff}Nadel am Anfang\r\n").unwrap();
+    fs::write(tmp.p("a/sub/zwei.md"), format!("nichts\n{}die NADEL 42 im Heu\n", "ü".repeat(50))).unwrap();
+    fs::write(tmp.p("a/nadel.txt"), "nur der Name passt").unwrap();
+    fs::write(tmp.p("a/stern.txt"), "a*b?").unwrap();
+    fs::write(tmp.p("a/binaer.bin"), b"Nadel\0").unwrap();
+    fs::write(tmp.p("a/latin1.txt"), b"\xfcber der Nadel").unwrap();
+    fs::write(tmp.p("a/.geheim/drei.txt"), "Nadel").unwrap();
+    let mut big = vec![b' '; files::SEARCH_MAX_FILE as usize];
+    big.extend_from_slice(b"Nadel");
+    fs::write(tmp.p("a/gross.txt"), big).unwrap();
+    let find = |query: &str, regex, hidden| {
+        let mut r = files::search(&tmp.s("a"), query, regex, true, hidden, &AtomicBool::new(false)).unwrap().entries;
+        r.sort_by(|a, b| a.name.cmp(&b.name));
+        r.into_iter().map(|e| (e.name.replace('\\', "/"), e.excerpt.unwrap())).collect::<Vec<_>>()
+    };
+    let names = |query: &str, regex, hidden| find(query, regex, hidden).into_iter().map(|x| x.0).collect::<Vec<_>>();
+    let hits = find("nadel", false, false);
+    assert_eq!(names("nadel", false, false), ["eins.txt", "latin1.txt", "sub/zwei.md"]);
+    assert_eq!(hits[0].1, "1: Nadel am Anfang");
+    assert_eq!(hits[2].1, format!("2: …{}die NADEL 42 im Heu", "ü".repeat(26)));
+    assert_eq!(names("nadel", false, true), [".geheim/drei.txt", "eins.txt", "latin1.txt", "sub/zwei.md"]);
+    assert_eq!(names(r"nadel \d+", true, false), ["sub/zwei.md"]);
+    assert_eq!(names("^nadel", true, false), ["eins.txt"]);
+    assert_eq!(names("a*b?", false, false), ["stern.txt"]);
+    assert_eq!(files::search(&tmp.s("a"), "(", true, true, false, &AtomicBool::new(false)).unwrap_err(), "err.regex");
 }
 
 #[test]
@@ -424,7 +456,7 @@ fn suche_begrenzt_die_treffer() {
     for i in 0..=files::SEARCH_LIMIT {
         fs::write(tmp.p(&format!("a/treffer{i}")), "").unwrap();
     }
-    let r = files::search(&tmp.s("a"), "treffer", false, false, &AtomicBool::new(false)).unwrap();
+    let r = files::search(&tmp.s("a"), "treffer", false, false, false, &AtomicBool::new(false)).unwrap();
     assert_eq!((r.entries.len(), r.truncated), (files::SEARCH_LIMIT, true));
 }
 
@@ -433,7 +465,7 @@ fn suche_begrenzt_die_treffer() {
 fn suche_folgt_keinen_verknuepften_ordnern() {
     let tmp = Tmp::new();
     std::os::unix::fs::symlink(tmp.p("a"), tmp.p("a/schleife")).unwrap();
-    let r = files::search(&tmp.s("a"), "schleife", false, false, &AtomicBool::new(false)).unwrap();
+    let r = files::search(&tmp.s("a"), "schleife", false, false, false, &AtomicBool::new(false)).unwrap();
     assert_eq!(r.entries.len(), 1);
 }
 

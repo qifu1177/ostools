@@ -1,6 +1,6 @@
 //! Ordner lesen, kopieren, verschieben.
 use crate::msg;
-use regex::RegexBuilder;
+use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::fs::{self, Metadata};
@@ -98,6 +98,9 @@ pub struct Entry {
     pub mtime: f64,
     pub locked: bool,
     pub hidden: bool,
+    /// Fundstelle der Suche im Inhalt.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub excerpt: Option<String>,
 }
 #[derive(Debug, Serialize)]
 pub struct Listing {
@@ -176,7 +179,7 @@ fn entry(d: &fs::DirEntry, name: String) -> Entry {
         Err(_) => (kind.is_some_and(|k| k.is_dir()), 0, 0.0, true),
     };
     let hidden = d.file_name().to_string_lossy().starts_with('.');
-    Entry { name, path: show(&full), dir, link, size, mtime, locked, hidden }
+    Entry { name, path: show(&full), dir, link, size, mtime, locked, hidden, excerpt: None }
 }
 
 /// Mehr Treffer zeigt die Oberfläche nicht an.
@@ -211,16 +214,45 @@ fn wildcard(pattern: &[char], name: &[char]) -> bool {
     pattern[p..].iter().all(|&c| c == '*')
 }
 
+/// Größere Dateien übergeht die Suche im Inhalt.
+pub const SEARCH_MAX_FILE: u64 = 10 * 1024 * 1024;
+
+/// Die erste passende Zeile als „Nummer: Text“. None, wenn nichts passt oder die Datei nicht durchsucht wird.
+fn find_in_file(path: &Path, needle: &Regex) -> Option<String> {
+    let meta = fs::metadata(path).ok()?;
+    // Nur gewöhnliche Dateien: Das Lesen aus einer Pipe würde hängen bleiben.
+    if !meta.is_file() || meta.len() > SEARCH_MAX_FILE {
+        return None;
+    }
+    let bytes = fs::read(path).ok()?;
+    // Ein Nullbyte verrät eine Binärdatei.
+    if bytes.contains(&0) {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    let (line, number, at) = text.trim_start_matches('\u{feff}').lines().zip(1..).find_map(|(l, n): (&str, usize)| needle.find(l).map(|m| (l, n, m.start())))?;
+    // Etwas Text vor dem Treffer, damit man ihn einordnen kann
+    let from = line[..at].char_indices().rev().nth(29).map_or(0, |(i, _)| i);
+    let part: String = line[from..].chars().take(120).collect();
+    Some(format!("{number}: {}{}", if from > 0 { "…" } else { "" }, part.trim()))
+}
+
 /// Sucht Dateien und Ordner, deren Name query enthält (ohne Groß-/Kleinschreibung), samt Unterordnern.
 /// Mit * oder ? ist query ein Muster für den ganzen Namen. Mit regex ist query ein regulärer Ausdruck.
+/// Mit content zählt statt des Namens der Text der Dateien, Zeile für Zeile; * und ? sind dann gewöhnliche Zeichen.
 /// Der Name eines Treffers ist sein Pfad ab dem Startordner. Verknüpften Ordnern wird nicht gefolgt.
-pub fn search(input: &str, query: &str, regex: bool, hidden: bool, cancel: &AtomicBool) -> Result<Matches, String> {
+pub fn search(input: &str, query: &str, regex: bool, content: bool, hidden: bool, cancel: &AtomicBool) -> Result<Matches, String> {
     let root = normalize(input)?;
     let fail = |e: io::Error| msg("err.open_dir", &[&root.display().to_string(), &explain(&e)]);
     let query = query.trim();
-    let regex = match regex {
-        true => Some(RegexBuilder::new(query).case_insensitive(true).build().map_err(|_| msg("err.regex", &[]))?),
-        false => None,
+    let source = match (regex, content) {
+        (true, _) => Some(query.to_owned()),
+        (false, true) => Some(regex::escape(query)),
+        (false, false) => None,
+    };
+    let regex = match source {
+        Some(s) => Some(RegexBuilder::new(&s).case_insensitive(true).build().map_err(|_| msg("err.regex", &[]))?),
+        None => None,
     };
     let needle = query.to_lowercase();
     let pattern: Option<Vec<char>> = needle.contains(['*', '?']).then(|| needle.chars().collect());
@@ -243,7 +275,12 @@ pub fn search(input: &str, query: &str, regex: bool, hidden: bool, cancel: &Atom
                 continue;
             }
             let lower = name.to_lowercase();
+            let excerpt = match &regex {
+                Some(r) if content => find_in_file(&d.path(), r),
+                _ => None,
+            };
             let hit = match (&regex, &pattern) {
+                _ if content => excerpt.is_some(),
                 (Some(r), _) => r.is_match(&name),
                 (None, Some(p)) => wildcard(p, &lower.chars().collect::<Vec<_>>()),
                 (None, None) => lower.contains(&needle),
@@ -254,7 +291,8 @@ pub fn search(input: &str, query: &str, regex: bool, hidden: bool, cancel: &Atom
                     return Ok(out);
                 }
                 let full = d.path();
-                out.entries.push(entry(&d, show(full.strip_prefix(&root).unwrap_or(&full))));
+                let found = entry(&d, show(full.strip_prefix(&root).unwrap_or(&full)));
+                out.entries.push(Entry { excerpt, ..found });
             }
             if d.file_type().is_ok_and(|t| t.is_dir()) {
                 queue.push_back(d.path());

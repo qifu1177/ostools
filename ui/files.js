@@ -28,7 +28,7 @@
   let split = 0.5;          // Anteil des linken Fensters
   let started = false;
 
-  const newTab = (path) => ({ path, back: [], fwd: [], sel: new Set(), cur: -1, anchor: -1, filter: '', regex: false, scroll: 0, data: null, error: '', token: 0, deep: false, hits: null, busy: false, job: null });
+  const newTab = (path) => ({ path, back: [], fwd: [], sel: new Set(), cur: -1, anchor: -1, filter: '', regex: false, content: false, scroll: 0, data: null, error: '', token: 0, deep: false, hits: null, busy: false, job: null });
   const panes = [0, 1].map((i) => ({ i, tabs: [], active: 0, sort: { key: 'name', dir: 1 }, grid: false, view: [], el: $(`.pane[data-pane="${i}"]`), ui: {} }));
   const tabOf = (p) => p.tabs[p.active];
   const other = (p) => panes[1 - p.i];
@@ -69,6 +69,7 @@
     u.filter = h('input', { type: 'search', 'data-i18n-placeholder': 'files.filter', 'data-i18n-aria': 'files.filterLabel', oninput: () => { const t = tabOf(p); t.filter = u.filter.value; t.sel.clear(); runSearch(p, t); arrange(p); } });
     u.regex = h('button', { class: 'ib', 'data-i18n-title': 'files.regex', 'data-i18n-aria': 'files.regex', onclick: () => toggleRegex(p) }, '.*');
     u.deep = iconBtn('search', 'files.search', () => toggleSearch(p));
+    u.content = iconBtn('lines', 'files.content', () => toggleContent(p), 'ib');
     u.cols = ['name', 'size', 'mtime'].map((k, i) => h('button', { onclick: () => { p.sort = { key: k, dir: p.sort.key === k ? -p.sort.dir : 1 }; arrange(p); persist(); } }));
     u.list = h('div', { class: 'list', tabindex: '0', role: 'listbox', 'aria-multiselectable': 'true', 'data-i18n-aria': 'files.list' });
     u.space = h('div'); u.rows = h('div'); u.empty = h('div', { class: 'empty' });
@@ -77,7 +78,7 @@
     u.head = h('div', { class: 'cols' }, u.cols);
     p.el.replaceChildren(
       h('div', { class: 'tabs' }, u.tabs, u.add, ...(addShell ? [addShell, addRepo] : []), u.mode), u.where,
-      h('div', { class: 'actions' }, iconBtn('newFolder', 'files.newFolder', () => doMkdir(p), 'ib'), iconBtn('newFile', 'files.newFileKey', () => doMkfile(p), 'ib'), u.rename, u.trash, u.preview, h('div', { class: 'find' }, u.filter, u.regex, u.deep)),
+      h('div', { class: 'actions' }, iconBtn('newFolder', 'files.newFolder', () => doMkdir(p), 'ib'), iconBtn('newFile', 'files.newFileKey', () => doMkfile(p), 'ib'), u.rename, u.trash, u.preview, h('div', { class: 'find' }, u.filter, u.regex, u.deep, u.content)),
       u.head, u.list, u.foot, u.shell);
     translate(p.el);
 
@@ -253,7 +254,7 @@
     show(p);
     if (select?.length) reveal(p, p.view.findIndex((x) => x.name === select[0]));
   }
-  function reset(t) { stopSearch(t); t.deep = false; t.hits = null; t.sel.clear(); t.cur = -1; t.anchor = -1; t.filter = ''; t.scroll = 0; t.data = null; t.error = ''; }
+  function reset(t) { stopSearch(t); t.deep = false; t.content = false; t.hits = null; t.sel.clear(); t.cur = -1; t.anchor = -1; t.filter = ''; t.scroll = 0; t.data = null; t.error = ''; }
   async function go(p, path, select) {
     const t = tabOf(p); if (path === t.path && !t.error) { load(p, { select }); return; }
     t.back.push(t.path); t.fwd = []; t.path = path; reset(t); persist(); await load(p, { select }); persist();
@@ -295,15 +296,19 @@
     const id = crypto.randomUUID(); t.job = id; t.busy = true;
     t.timer = setTimeout(async () => {
       let hits;
-      try { hits = await api.files.search(id, t.path, t.filter.trim(), t.regex, showHidden); } catch (e) { hits = { entries: [], error: e.message }; }
+      try { hits = await api.files.search(id, t.path, t.filter.trim(), t.regex, t.content, showHidden); } catch (e) { hits = { entries: [], error: e.message }; }
       if (t.job !== id) return;
       t.job = null; t.busy = false; t.hits = hits;
       if (tabOf(p) === t) arrange(p);
     }, 250); // nicht bei jedem Tastendruck die Platte durchlaufen
   }
   function toggleSearch(p, on = !tabOf(p).deep) {
-    const t = tabOf(p); t.deep = on; t.sel.clear(); t.cur = -1; t.anchor = -1;
+    const t = tabOf(p); t.deep = on; if (!on) t.content = false; t.sel.clear(); t.cur = -1; t.anchor = -1;
     runSearch(p, t); show(p); p.ui.filter.focus();
+  }
+  // Die Suche im Inhalt läuft immer auch durch die Unterordner.
+  function toggleContent(p) {
+    const t = tabOf(p); t.content = !t.content; toggleSearch(p, t.content || t.deep);
   }
   function toggleRegex(p) {
     const t = tabOf(p); t.regex = !t.regex; t.sel.clear(); t.cur = -1; t.anchor = -1;
@@ -345,7 +350,8 @@
     if (u.filter.value !== t.filter) u.filter.value = t.filter;
     u.regex.setAttribute('aria-pressed', String(t.regex));
     u.deep.setAttribute('aria-pressed', String(t.deep));
-    u.filter.dataset.i18nPlaceholder = t.deep ? 'files.searchField' : 'files.filter';
+    u.content.setAttribute('aria-pressed', String(t.content));
+    u.filter.dataset.i18nPlaceholder = t.content ? 'files.contentField' : t.deep ? 'files.searchField' : 'files.filter';
     u.filter.placeholder = tr(u.filter.dataset.i18nPlaceholder);
     u.list.classList.toggle('grid', p.grid); u.head.classList.toggle('grid', p.grid);
     u.mode.setAttribute('aria-pressed', String(p.grid));
@@ -384,10 +390,10 @@
     for (let i = from; i < to; i++) {
       const x = p.view[i]; const sel = t.sel.has(x.name);
       const el = h('div', {
-        class: `row${x.dir ? ' dir' : ''}${sel ? ' sel' : ''}${i === t.cur ? ' cur' : ''}${x.locked ? ' locked' : ''}${clip?.mode === 'move' && clip.paths.includes(x.path) ? ' cut' : ''}`,
-        role: 'option', 'aria-selected': String(sel), 'data-i': String(i), draggable: 'true', title: searching(t) ? x.path : x.name,
+        class: `row${x.dir ? ' dir' : ''}${sel ? ' sel' : ''}${i === t.cur ? ' cur' : ''}${x.locked ? ' locked' : ''}${x.excerpt ? ' found' : ''}${clip?.mode === 'move' && clip.paths.includes(x.path) ? ' cut' : ''}`,
+        role: 'option', 'aria-selected': String(sel), 'data-i': String(i), draggable: 'true', title: x.excerpt ? `${x.path}\n${x.excerpt}` : searching(t) ? x.path : x.name,
         style: { top: `${Math.floor(i / per) * high}px`, ...(p.grid && { left: `${(i % per) * 100 / per}%`, width: `${100 / per}%` }) },
-      }, h('div', { class: 'name' }, svg(x.dir ? ICONS.folder : ICONS.file), h('span', {}, x.name + (x.link ? tr('files.link') : ''))),
+      }, h('div', { class: 'name' }, svg(x.dir ? ICONS.folder : ICONS.file), h('span', {}, x.name + (x.link ? tr('files.link') : '')), x.excerpt ? h('span', { class: 'excerpt' }, x.excerpt) : null),
       h('div', { class: 'size' }, x.dir || x.locked ? '' : size(x.size)), h('div', { class: 'date' }, x.mtime ? dateFmt.format(x.mtime) : ''));
       if (x.dir) dropZone(el, () => x.path);
       out.push(el);
@@ -641,7 +647,7 @@
   // Der Pfad des Elternordners; die Wurzel behält ihren Trenner.
   function showInFolder(p, x) {
     const name = baseName(x); const dir = x.path.slice(0, -name.length - 1);
-    const t = tabOf(p); stopSearch(t); t.deep = false; t.hits = null; t.filter = ''; t.sel.clear(); show(p);
+    const t = tabOf(p); stopSearch(t); t.deep = false; t.content = false; t.hits = null; t.filter = ''; t.sel.clear(); show(p);
     go(p, !dir || dir.endsWith(':') ? x.path.slice(0, -name.length) : dir, [name]);
   }
 
@@ -678,7 +684,7 @@
     if (m && k === 'h') { done(); return toggleHidden(); }
     if (e.target.matches('input')) {
       if (e.target !== p.ui.filter) return;
-      if (k === 'Escape') { stopSearch(t); t.deep = false; t.hits = null; t.filter = ''; show(p); p.ui.list.focus(); }
+      if (k === 'Escape') { stopSearch(t); t.deep = false; t.content = false; t.hits = null; t.filter = ''; show(p); p.ui.list.focus(); }
       if (t.deep && (k === 'Enter' || k === 'ArrowDown')) { done(); p.ui.list.focus(); }
       return;
     }

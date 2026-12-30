@@ -188,6 +188,8 @@ const TEXTS = {
   'files.search': ['Auch in Unterordnern suchen (Strg+Umschalt+F)', 'Search subfolders too (Ctrl+Shift+F)', '同时搜索子文件夹 (Ctrl+Shift+F)'],
   'files.regex': ['Regulärer Ausdruck', 'Regular expression', '正则表达式'],
   'files.searchField': ['Suchen', 'Search', '搜索'],
+  'files.content': ['Im Inhalt der Dateien suchen', 'Search file contents', '搜索文件内容'],
+  'files.contentField': ['Im Inhalt suchen', 'Search contents', '搜索内容'],
   'files.searching': ['Suche läuft …', 'Searching …', '正在搜索 …'],
   'files.noHits': ['Nichts gefunden.', 'Nothing found.', '未找到任何项目。'],
   'files.truncated': ['Nur die ersten {0} Treffer', 'First {0} matches only', '仅显示前 {0} 个结果'],

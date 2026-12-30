@@ -81,6 +81,11 @@ Gezeigt werden höchstens 1000 Treffer mit ihrem Pfad ab
 dem geöffneten Ordner; verknüpften Ordnern folgt die Suche nicht. „Im Ordner zeigen“ im Kontextmenü springt zum
 Fundort, Esc im Suchfeld beendet die Suche.
 
+Der Knopf mit den Textzeilen daneben sucht statt in den Namen im Inhalt der Dateien, ebenfalls mit allen
+Unterordnern. Gezeigt wird je Datei die erste passende Zeile mit ihrer Nummer. Ein Ausdruck gilt Zeile für Zeile;
+ohne „.*“ wird die Eingabe wörtlich gesucht, auch `*` und `?`. Übergangen werden Binärdateien und Dateien über 10 MB.
+Text wird als UTF-8 gelesen: PDFs, Office-Dokumente und UTF-16-Dateien werden nicht durchsucht.
+
 ## Terminal
 
 Der Knopf „Terminal“ in der mittleren Spalte oder `>_` in der Tab-Leiste des rechten Fensters öffnet rechts einen
@@ -207,7 +212,7 @@ Systems ab; unter Linux zeigt WebKitGTK keine PDFs an.
 In Text und Markdown sucht die Lupe (Strg+F) ohne Beachtung der Groß-/Kleinschreibung, höchstens 2000 Treffer.
 Ist der Knopf „.*“ gedrückt, ist die Eingabe ein regulärer Ausdruck (`\d+`); `^` und `$` gelten je Zeile. Im
 Ersetzungstext stehen dann `$1` oder `$<name>` für eine Gruppe, `$&` für den ganzen Treffer und `$$` für ein
-Dollarzeichen. Ohne den Knopf wird der Ersetzungstext wörtlich eingesetzt.
+Dollarzeichen, `\n` für einen Zeilenumbruch, `\t` für einen Tab und `\\` für einen Backslash. Ohne den Knopf wird der Ersetzungstext wörtlich eingesetzt.
 Im Editor lässt sich der markierte Treffer (Enter im Ersetzen-Feld) oder alles auf einmal ersetzen; Strg+Z im Text
 macht das rückgängig.
 In der Markdown-Ansicht werden Treffer nicht gefunden, die über eine Formatierungsgrenze reichen. Der
