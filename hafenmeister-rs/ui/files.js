@@ -645,7 +645,11 @@
     places = await api.files.places().catch(() => places);
     const home = places.folders[0]?.path || places.drives[0]?.path || '/';
     initSettings(state?.settings);
+<<<<<<< HEAD
     saved.gitSide = state?.gitSide;
+=======
+    initApi(state?.api);
+>>>>>>> task_73
     formats();
     const s = state?.files; showHidden = Boolean(s?.showHidden);
     applySplit(s?.split); splitHandlers();
@@ -661,7 +665,7 @@
     });
     started = true;
     setFocus(s?.focus === 1 ? 1 : 0);
-    showView(['files', 'settings'].includes(state?.view) ? state.view : 'ports');
+    showView(['files', 'api', 'settings'].includes(state?.view) ? state.view : 'ports');
   }
   document.addEventListener('view', (e) => { if (e.detail === 'files' && started) { panes.forEach(rows); focusPane(panes[focus]); } });
   document.addEventListener('lang', () => {

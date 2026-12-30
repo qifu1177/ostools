@@ -1,3 +1,4 @@
+pub mod api;
 pub mod files;
 pub mod git;
 mod patch;
