@@ -115,7 +115,16 @@ document.addEventListener('keydown', (e) => {
 
 const saved = { view: 'ports', files: null, settings: null, api: null };
 let saveTimer;
-function save() { clearTimeout(saveTimer); saveTimer = setTimeout(() => window.api.saveState(saved).catch(() => {}), 300); }
+// Vor dem Laden würde Speichern den bisherigen Zustand mit leeren Werten überschreiben.
+let canSave = false;
+let saveWarned = false;
+function save() {
+  clearTimeout(saveTimer);
+  if (!canSave) return;
+  saveTimer = setTimeout(() => window.api.saveState(saved).catch((e) => {
+    if (!saveWarned) { saveWarned = true; toast(tr(e.message)); }
+  }), 300);
+}
 
 let currentView = 'ports';
 function showView(v) {

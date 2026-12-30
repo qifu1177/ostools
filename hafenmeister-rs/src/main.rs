@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use hafenmeister::{api, files, git, net, preview, term};
+use hafenmeister::{api, files, git, msg, net, preview, secrets, term};
 use notify::{RecursiveMode, Watcher};
 use serde::Serialize;
 use serde_json::Value;
@@ -295,17 +295,37 @@ fn clipboard_write(clip: State<'_, Clip>, text: String) -> Result<(), String> {
 fn state_file(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("zustand.json"))
 }
+fn read_state(file: &Path) -> Option<Value> {
+    serde_json::from_slice(&std::fs::read(file).ok()?).ok()
+}
+// Beide async: Der Schlüsselbund darf nachfragen, ohne das Fenster einzufrieren.
 #[tauri::command]
-fn state_load(app: AppHandle) -> Option<Value> {
-    serde_json::from_slice(&std::fs::read(state_file(&app).ok()?).ok()?).ok()
+async fn state_load(app: AppHandle) -> Result<Option<Value>, String> {
+    let file = state_file(&app)?;
+    blocking(move || {
+        let mut state = read_state(&file);
+        if let Some(state) = &mut state {
+            secrets::open(state, secrets::keychain_key);
+        }
+        Ok(state)
+    })
+    .await
 }
 #[tauri::command]
-fn state_save(app: AppHandle, state: Value) -> Result<(), String> {
+async fn state_save(app: AppHandle, mut state: Value) -> Result<(), String> {
+    static WRITING: Mutex<()> = Mutex::new(());
     let file = state_file(&app)?;
-    if let Some(dir) = file.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    std::fs::write(file, state.to_string()).map_err(|e| e.to_string())
+    blocking(move || {
+        let _writing = lock(&WRITING);
+        let old = read_state(&file).unwrap_or_default();
+        let complete = secrets::seal(&mut state, &old, secrets::keychain_key);
+        if let Some(dir) = file.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        std::fs::write(&file, state.to_string()).map_err(|e| e.to_string())?;
+        if complete { Ok(()) } else { Err(msg("err.keychain", &[])) }
+    })
+    .await
 }
 
 // Ohne eigenes Menü schlösse Cmd+W unter macOS das Fenster statt des Tabs.

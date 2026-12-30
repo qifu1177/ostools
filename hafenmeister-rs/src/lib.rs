@@ -4,6 +4,7 @@ pub mod git;
 mod patch;
 pub mod net;
 pub mod preview;
+pub mod secrets;
 pub mod term;
 
 /// Sprachneutrale Meldung: Schlüssel und Werte, durch U+001F getrennt. Übersetzt wird in ui/i18n.js.

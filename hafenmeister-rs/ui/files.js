@@ -642,6 +642,7 @@
   // ---------- Start ----------
   async function start() {
     const state = await api.loadState().catch(() => null);
+    canSave = true;
     places = await api.files.places().catch(() => places);
     const home = places.folders[0]?.path || places.drives[0]?.path || '/';
     initSettings(state?.settings);

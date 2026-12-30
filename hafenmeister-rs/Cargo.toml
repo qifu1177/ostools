@@ -11,9 +11,11 @@ license = "MIT"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+aes-gcm = "0.10"
 arboard = "3"
 filetime = "0.2"
 fs4 = "0.13"
+keyring = { version = "3", features = ["apple-native", "windows-native", "async-secret-service", "async-io", "crypto-rust"] }
 notify = "8"
 portable-pty = "0.9.0"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
