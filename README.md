@@ -190,9 +190,10 @@ Ein kopiertes Passwort bleibt in der Zwischenablage, bis etwas anderes kopiert w
 
 ## Vorschau
 
-F3 oder der Knopf „Vorschau“ (in der Mitte und in der Aktionsleiste jedes Fensters) zeigt die im aktiven Fenster ausgewählte Datei anstelle des anderen Fensters:
+F3 oder der Knopf „Vorschau“ in der Mitte zeigt die im aktiven Fenster ausgewählte Datei anstelle des anderen Fensters:
 Bild, Video, PDF, Markdown oder Text. Ist im aktiven Fenster ein Terminal- oder Git-Tab offen, ersetzt die Vorschau
-dieses Fenster und zeigt die Auswahl des anderen.
+dieses Fenster und zeigt die Auswahl des anderen. Der Vorschau-Knopf in der Aktionsleiste eines Fensters erscheint,
+sobald dort genau eine Datei ausgewählt ist, und zeigt sie immer anstelle des linken Fensters.
 Text und Markdown (UTF-8, bis 2 MB) lassen sich bearbeiten und speichern, ebenso PNG- und JPEG-Bilder (bis 50 MB
 und 64 Megapixel): drehen, spiegeln, zuschneiden, Größe ändern, Freihand, Pfeil, Rechteck und Text, mit Rückgängig
 (Strg/Cmd+Z) und Wiederholen (Strg/Cmd+Umschalt+Z oder Strg/Cmd+Y). Speichern überschreibt das Original und fragt nach, wenn die Datei inzwischen geändert wurde. Dabei

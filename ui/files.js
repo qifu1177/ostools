@@ -63,7 +63,8 @@
     u.where = h('div', { class: 'where' }, u.back, u.fwd, u.up, u.crumbs, iconBtn('reload', 'files.reload', () => load(p)), u.places);
     u.rename = iconBtn('rename', 'files.rename', () => doRename(p), 'ib');
     u.trash = iconBtn('trash', 'files.delete', () => doTrash(p), 'ib');
-    u.preview = iconBtn('eye', 'preview.titleKey', togglePreview, 'ib');
+    u.preview = iconBtn('eye', 'preview.titleKey', () => togglePreview(p), 'ib');
+    u.preview.hidden = true; // erscheint erst, wenn eine Datei gewählt ist (buttons)
     u.preview.setAttribute('aria-pressed', 'false');
     u.filter = h('input', { type: 'search', 'data-i18n-placeholder': 'files.filter', 'data-i18n-aria': 'files.filterLabel', oninput: () => { const t = tabOf(p); t.filter = u.filter.value; t.sel.clear(); runSearch(p, t); arrange(p); } });
     u.deep = iconBtn('search', 'files.search', () => toggleSearch(p));
@@ -112,7 +113,11 @@
     const to = tabOf(other(p))?.path;
     $('#do-zip').title = tr('files.zipTo', to); $('#do-unzip').title = tr('files.unzipTo', to);
     $('#do-copy').title = `${tr('files.copyTo', to)} (F5)`; $('#do-move').title = `${tr('files.moveTo', to)} (F6)`;
-    for (const q of panes) { if (!tabOf(q)) continue; const n = selected(q).length; q.ui.rename.disabled = n !== 1; q.ui.trash.disabled = !n; }
+    for (const q of panes) {
+      if (!tabOf(q)) continue;
+      const sel = selected(q); const n = sel.length;
+      q.ui.rename.disabled = n !== 1; q.ui.trash.disabled = !n; q.ui.preview.hidden = n !== 1 || sel[0].dir;
+    }
     if (preview.isOpen()) { const s = selected(source()); preview.update(s.length === 1 && !s[0].dir ? s[0] : null); }
   }
 
@@ -147,20 +152,26 @@
 
   // ---------- Vorschau ----------
   let covered = 1;          // Fenster, an dessen Stelle die Vorschau steht
-  const source = () => other(panes[covered]); // Fenster, dessen Auswahl sie zeigt
-  async function togglePreview() {
+  let shown = 0;            // Fenster, dessen Auswahl sie zeigt
+  const source = () => panes[shown];
+  // from: das Fenster, dessen Vorschau-Knopf gedrückt wurde; fehlt bei F3 und dem Knopf in der Mitte.
+  async function togglePreview(from) {
     if (!started) return;
     if (!preview.isOpen()) {
-      // Die Vorschau ersetzt das jeweils andere Fenster; Terminal und Git haben keine Auswahl und werden selbst ersetzt.
-      covered = tabOf(panes[focus]).tool ? focus : 1 - focus;
+      // Die Knöpfe der Fenster zeigen die Vorschau immer links. Sonst ersetzt sie das jeweils andere Fenster;
+      // Terminal und Git haben keine Auswahl und werden selbst ersetzt.
+      covered = from ? 0 : tabOf(panes[focus]).tool ? focus : 1 - focus;
+      shown = from ? from.i : 1 - covered;
       $('#preview').classList.toggle('left', covered === 0);
       preview.open();
     } else if (!(await preview.close())) return;
     panes[covered].el.hidden = preview.isOpen();
     for (const b of [$('#do-preview'), ...panes.map((p) => p.ui.preview)]) b.setAttribute('aria-pressed', String(preview.isOpen()));
-    setFocus(source().i); focusPane(source());
+    // Offen geht der Fokus ins sichtbare Fenster, danach zurück zu dem mit der gezeigten Datei.
+    const next = preview.isOpen() ? panes[1 - covered] : source();
+    setFocus(next.i); focusPane(next);
   }
-  $('#do-preview').onclick = togglePreview;
+  $('#do-preview').onclick = () => togglePreview();
 
   // ---------- Tabs ----------
   function addTab(p, path = tabOf(p).path) { p.tabs.splice(p.active + 1, 0, newTab(path)); switchTab(p, p.active + 1); }
@@ -641,7 +652,7 @@
     if (k === 'F3') { done(); return togglePreview(); }
     if (preview.isFull()) return; // Die Fenster dahinter reagieren nicht.
     // Im Editor gelten die gewohnten Tasten des Textfelds.
-    if (preview.contains(e.target)) { if (k === 'Escape') focusPane(source()); return; }
+    if (preview.contains(e.target)) { if (k === 'Escape') focusPane(panes[1 - covered]); return; }
     if (k === 'F5') { done(); return send('copy'); }
     if (k === 'F6') { done(); return send('move'); }
     if (k === 'F7' && !t.tool) { done(); return doMkdir(p); }
