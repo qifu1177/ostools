@@ -28,7 +28,7 @@
   let split = 0.5;          // Anteil des linken Fensters
   let started = false;
 
-  const newTab = (path) => ({ path, back: [], fwd: [], sel: new Set(), cur: -1, anchor: -1, filter: '', scroll: 0, data: null, error: '', token: 0, deep: false, hits: null, busy: false, job: null });
+  const newTab = (path) => ({ path, back: [], fwd: [], sel: new Set(), cur: -1, anchor: -1, filter: '', regex: false, scroll: 0, data: null, error: '', token: 0, deep: false, hits: null, busy: false, job: null });
   const panes = [0, 1].map((i) => ({ i, tabs: [], active: 0, sort: { key: 'name', dir: 1 }, grid: false, view: [], el: $(`.pane[data-pane="${i}"]`), ui: {} }));
   const tabOf = (p) => p.tabs[p.active];
   const other = (p) => panes[1 - p.i];
@@ -67,6 +67,7 @@
     u.preview.hidden = true; // erscheint erst, wenn eine Datei gewählt ist (buttons)
     u.preview.setAttribute('aria-pressed', 'false');
     u.filter = h('input', { type: 'search', 'data-i18n-placeholder': 'files.filter', 'data-i18n-aria': 'files.filterLabel', oninput: () => { const t = tabOf(p); t.filter = u.filter.value; t.sel.clear(); runSearch(p, t); arrange(p); } });
+    u.regex = h('button', { class: 'ib', 'data-i18n-title': 'files.regex', 'data-i18n-aria': 'files.regex', onclick: () => toggleRegex(p) }, '.*');
     u.deep = iconBtn('search', 'files.search', () => toggleSearch(p));
     u.cols = ['name', 'size', 'mtime'].map((k, i) => h('button', { onclick: () => { p.sort = { key: k, dir: p.sort.key === k ? -p.sort.dir : 1 }; arrange(p); persist(); } }));
     u.list = h('div', { class: 'list', tabindex: '0', role: 'listbox', 'aria-multiselectable': 'true', 'data-i18n-aria': 'files.list' });
@@ -76,7 +77,7 @@
     u.head = h('div', { class: 'cols' }, u.cols);
     p.el.replaceChildren(
       h('div', { class: 'tabs' }, u.tabs, u.add, ...(addShell ? [addShell, addRepo] : []), u.mode), u.where,
-      h('div', { class: 'actions' }, iconBtn('newFolder', 'files.newFolder', () => doMkdir(p), 'ib'), iconBtn('newFile', 'files.newFileKey', () => doMkfile(p), 'ib'), u.rename, u.trash, u.preview, h('div', { class: 'find' }, u.filter, u.deep)),
+      h('div', { class: 'actions' }, iconBtn('newFolder', 'files.newFolder', () => doMkdir(p), 'ib'), iconBtn('newFile', 'files.newFileKey', () => doMkfile(p), 'ib'), u.rename, u.trash, u.preview, h('div', { class: 'find' }, u.filter, u.regex, u.deep)),
       u.head, u.list, u.foot, u.shell);
     translate(p.el);
 
@@ -294,7 +295,7 @@
     const id = crypto.randomUUID(); t.job = id; t.busy = true;
     t.timer = setTimeout(async () => {
       let hits;
-      try { hits = await api.files.search(id, t.path, t.filter.trim(), showHidden); } catch (e) { hits = { entries: [], error: e.message }; }
+      try { hits = await api.files.search(id, t.path, t.filter.trim(), t.regex, showHidden); } catch (e) { hits = { entries: [], error: e.message }; }
       if (t.job !== id) return;
       t.job = null; t.busy = false; t.hits = hits;
       if (tabOf(p) === t) arrange(p);
@@ -304,14 +305,23 @@
     const t = tabOf(p); t.deep = on; t.sel.clear(); t.cur = -1; t.anchor = -1;
     runSearch(p, t); show(p); p.ui.filter.focus();
   }
+  function toggleRegex(p) {
+    const t = tabOf(p); t.regex = !t.regex; t.sel.clear(); t.cur = -1; t.anchor = -1;
+    runSearch(p, t); show(p); p.ui.filter.focus();
+  }
 
   // ---------- Anzeigen ----------
-  // Wie die Suche in files.rs: ohne * und ? reicht ein Teil des Namens, mit ihnen gilt das Muster für den ganzen Namen.
-  function matcher(q) {
-    if (!/[*?]/.test(q)) return (name) => name.includes(q);
+  // Wie die Suche in files.rs: ohne * und ? reicht ein Teil des Namens, mit ihnen gilt das Muster für den ganzen Namen,
+  // mit regex ist die Eingabe ein regulärer Ausdruck. Bei einem ungültigen Ausdruck kommt null zurück.
+  function matcher(query, regex) {
+    if (regex) {
+      try { const re = new RegExp(query, 'iu'); return (name) => re.test(name); } catch { return null; }
+    }
+    const q = query.toLowerCase();
+    if (!/[*?]/.test(q)) return (name) => name.toLowerCase().includes(q);
     const pattern = [...q];
     return (name) => {
-      const chars = [...name];
+      const chars = [...name.toLowerCase()];
       let p = 0; let n = 0; let star = null; // Stelle nach dem letzten * und wie weit es bisher reicht
       while (n < chars.length) {
         if (pattern[p] === '*') star = { after: ++p, end: n };
@@ -333,6 +343,7 @@
       const b = h('button', { class: c.name === '/' ? 'root' : '', onclick: () => go(p, c.path) }, c.name); dropZone(b, () => c.path); return b;
     })));
     if (u.filter.value !== t.filter) u.filter.value = t.filter;
+    u.regex.setAttribute('aria-pressed', String(t.regex));
     u.deep.setAttribute('aria-pressed', String(t.deep));
     u.filter.dataset.i18nPlaceholder = t.deep ? 'files.searchField' : 'files.filter';
     u.filter.placeholder = tr(u.filter.dataset.i18nPlaceholder);
@@ -343,10 +354,10 @@
   }
   function arrange(p) {
     const t = tabOf(p); if (t.tool) return;
-    const { key, dir } = p.sort; const q = t.filter.trim().toLowerCase();
+    const { key, dir } = p.sort; const q = t.filter.trim();
     // Suchtreffer hat das Backend schon gefiltert.
-    const match = matcher(q);
-    const found = searching(t) ? t.hits?.entries || [] : (t.data?.entries || []).filter((x) => (showHidden || !x.hidden) && (!q || match(x.name.toLowerCase())));
+    const match = matcher(q, t.regex);
+    const found = searching(t) ? t.hits?.entries || [] : (t.data?.entries || []).filter((x) => (showHidden || !x.hidden) && (!q || match?.(x.name)));
     p.view = found
       .sort((a, b) => (b.dir - a.dir) || (key === 'name' ? 0 : a[key] - b[key]) * dir || collator.compare(a.name, b.name) * (key === 'name' ? dir : 1));
     const names = new Set(p.view.map((x) => x.name));
@@ -357,7 +368,7 @@
       b.textContent = tr(COLS[i]) + (key === k ? (dir > 0 ? ' ▲' : ' ▼') : '');
     });
     const e = p.ui.empty; e.hidden = p.view.length > 0 || (!t.data && !t.error);
-    e.textContent = t.error ? tr(t.error) : searching(t) ? tr(t.busy ? 'files.searching' : t.hits?.error || 'files.noHits') : tr(q ? 'files.noMatch' : 'files.emptyFolder');
+    e.textContent = t.error ? tr(t.error) : searching(t) ? tr(t.busy ? 'files.searching' : t.hits?.error || 'files.noHits') : tr(q ? (match ? 'files.noMatch' : 'err.regex') : 'files.emptyFolder');
     rows(p); 
   }
   // Einträge je Zeile und Zeilenhöhe; die Liste ist ein Raster mit einer Spalte.

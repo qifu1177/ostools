@@ -1767,6 +1767,7 @@ dependencies = [
  "notify",
  "portable-pty",
  "pulldown-cmark",
+ "regex",
  "same-file",
  "serde",
  "serde_json",

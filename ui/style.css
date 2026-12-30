@@ -183,7 +183,7 @@ td.act button { height: 26px; color: var(--mark); }
 .actions { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 8px 7px; background: var(--shallow); }
 .actions button { padding: 0; height: 27px; }
 /* Filter und Suche brechen nur gemeinsam um. */
-.actions .find { display: flex; flex: 1 1 96px; justify-content: flex-end; gap: 6px; }
+.actions .find { display: flex; flex: 1 1 136px; justify-content: flex-end; gap: 6px; }
 .actions input { height: 27px; min-width: 60px; width: 150px; flex: 0 1 150px; }
 .cols { flex: none; display: grid; grid-template-columns: minmax(0,1fr) 84px 122px; border-bottom: 1px solid var(--coast); padding-right: 10px; }
 .cols button { border: 0; background: none; text-align: left; color: var(--ink-2); height: 28px; padding: 0 10px; }
@@ -263,6 +263,7 @@ dialog .buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap
 .mac #preview.full .preview-head { padding-left: 88px; }
 .preview-find { flex: none; display: flex; align-items: center; gap: 4px; padding: 4px 8px; background: var(--shallow); }
 .preview-find input { flex: 1; min-width: 0; }
+.preview-find .ib[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: var(--deep); }
 .preview-find { flex-wrap: wrap; }
 .preview-replace { flex: 0 0 100%; display: flex; gap: 4px; }
 .find-count { min-width: 52px; text-align: right; color: var(--ink-2); font-size: 12px; }

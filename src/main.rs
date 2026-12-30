@@ -79,8 +79,8 @@ async fn files_list(path: String) -> Result<files::Listing, String> {
 }
 
 #[tauri::command]
-async fn files_search(jobs: State<'_, Jobs>, id: String, path: String, query: String, hidden: bool) -> Result<files::Matches, String> {
-    job(jobs, id, move |cancel| files::search(&path, &query, hidden, cancel)).await
+async fn files_search(jobs: State<'_, Jobs>, id: String, path: String, query: String, regex: bool, hidden: bool) -> Result<files::Matches, String> {
+    job(jobs, id, move |cancel| files::search(&path, &query, regex, hidden, cancel)).await
 }
 
 #[derive(Serialize)]

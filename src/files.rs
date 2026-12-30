@@ -1,5 +1,6 @@
 //! Ordner lesen, kopieren, verschieben.
 use crate::msg;
+use regex::RegexBuilder;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::fs::{self, Metadata};
@@ -211,12 +212,17 @@ fn wildcard(pattern: &[char], name: &[char]) -> bool {
 }
 
 /// Sucht Dateien und Ordner, deren Name query enthält (ohne Groß-/Kleinschreibung), samt Unterordnern.
-/// Mit * oder ? ist query ein Muster für den ganzen Namen.
+/// Mit * oder ? ist query ein Muster für den ganzen Namen. Mit regex ist query ein regulärer Ausdruck.
 /// Der Name eines Treffers ist sein Pfad ab dem Startordner. Verknüpften Ordnern wird nicht gefolgt.
-pub fn search(input: &str, query: &str, hidden: bool, cancel: &AtomicBool) -> Result<Matches, String> {
+pub fn search(input: &str, query: &str, regex: bool, hidden: bool, cancel: &AtomicBool) -> Result<Matches, String> {
     let root = normalize(input)?;
     let fail = |e: io::Error| msg("err.open_dir", &[&root.display().to_string(), &explain(&e)]);
-    let needle = query.trim().to_lowercase();
+    let query = query.trim();
+    let regex = match regex {
+        true => Some(RegexBuilder::new(query).case_insensitive(true).build().map_err(|_| msg("err.regex", &[]))?),
+        false => None,
+    };
+    let needle = query.to_lowercase();
     let pattern: Option<Vec<char>> = needle.contains(['*', '?']).then(|| needle.chars().collect());
     let mut out = Matches { entries: Vec::new(), truncated: false };
     if needle.is_empty() {
@@ -237,9 +243,10 @@ pub fn search(input: &str, query: &str, hidden: bool, cancel: &AtomicBool) -> Re
                 continue;
             }
             let lower = name.to_lowercase();
-            let hit = match &pattern {
-                Some(p) => wildcard(p, &lower.chars().collect::<Vec<_>>()),
-                None => lower.contains(&needle),
+            let hit = match (&regex, &pattern) {
+                (Some(r), _) => r.is_match(&name),
+                (None, Some(p)) => wildcard(p, &lower.chars().collect::<Vec<_>>()),
+                (None, None) => lower.contains(&needle),
             };
             if hit {
                 if out.entries.len() == SEARCH_LIMIT {

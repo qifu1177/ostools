@@ -6,6 +6,7 @@ window.createFind = (body, area) => {
   let hits = [];
   let cur = -1;
   let box = null;     // Element mit den Markierungen
+  let regex = false;  // Die Eingabe ist ein regulärer Ausdruck.
 
   const input = h('input', { type: 'search', spellcheck: 'false', 'data-i18n-placeholder': 'preview.search', 'data-i18n-aria': 'preview.search', oninput: () => run(0) });
   const count = h('span', { class: 'find-count', role: 'status' });
@@ -15,12 +16,35 @@ window.createFind = (body, area) => {
   const swap = h('div', { class: 'preview-replace' }, into,
     iconBtn('replace', 'preview.replace', () => replaceOne(), 'ib'),
     iconBtn('replaceAll', 'preview.replaceAll', () => replaceAll(), 'ib'));
-  const bar = h('div', { class: 'preview-find', role: 'search', hidden: true }, input, count, prev, next, iconBtn('close', 'preview.findClose', () => close(), 'ib'), swap);
+  const toggle = h('button', { type: 'button', class: 'ib', 'aria-pressed': 'false', 'data-i18n-title': 'files.regex', 'data-i18n-aria': 'files.regex', onclick: () => toggleRegex() }, '.*');
+  const bar = h('div', { class: 'preview-find', role: 'search', hidden: true }, input, toggle, count, prev, next, iconBtn('close', 'preview.findClose', () => close(), 'ib'), swap);
   const button = iconBtn('search', 'preview.search', () => open(), 'ib');
 
   const view = () => body.querySelector('.markdown');
   const supported = () => area.isConnected || view() !== null;
-  const pattern = () => new RegExp(input.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu');
+  // Bei einem ungültigen Ausdruck kommt null zurück. Mit 'm' gelten ^ und $ je Zeile.
+  function pattern() {
+    if (!regex) return new RegExp(input.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu');
+    try { return new RegExp(input.value, 'gimu'); } catch { return null; }
+  }
+  // Leere Treffer (etwa von a* oder ^) lassen sich weder markieren noch ersetzen.
+  function matches(text) {
+    const re = pattern();
+    return re ? [...text.matchAll(re)].filter((m) => m[0]) : [];
+  }
+
+  // Im Regex-Modus stehen $1, $<name>, $& und $$ für Gruppe, ganzen Treffer und Dollarzeichen; was auf keine Gruppe passt, bleibt stehen.
+  function replacement(m) {
+    if (!regex) return into.value;
+    return into.value.replace(/\$(\$|&|\d{1,2}|<([^>]*)>)/g, (all, key, name) => {
+      if (key === '$') return '$';
+      if (key === '&') return m[0];
+      if (name !== undefined) return m.groups && Object.hasOwn(m.groups, name) ? m.groups[name] ?? '' : all;
+      // Bei zwei Ziffern ohne passende Gruppe gilt nur die erste: $10 ist dann $1 und eine 0.
+      const len = [key.length, 1].find((n) => +key.slice(0, n) >= 1 && +key.slice(0, n) < m.length);
+      return len ? (m[+key.slice(0, len)] ?? '') + key.slice(len) : all;
+    });
+  }
 
   function clear() {
     if (box?.classList.contains('find-mirror')) box.remove();
@@ -29,7 +53,7 @@ window.createFind = (body, area) => {
   }
 
   // Treffer, die über mehrere Textknoten reichen (etwa halb fett), werden nicht gefunden.
-  function markAll(root, pattern) {
+  function markAll(root) {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     const nodes = [];
     while (walker.nextNode()) nodes.push(walker.currentNode);
@@ -38,7 +62,7 @@ window.createFind = (body, area) => {
       const text = node.data;
       const parts = [];
       let end = 0;
-      for (const m of text.matchAll(pattern)) {
+      for (const m of matches(text)) {
         if (found.length >= MAX_HITS) break;
         const mark = h('mark', { class: 'find-hit' }, m[0]);
         parts.push(text.slice(end, m.index), mark);
@@ -78,11 +102,19 @@ window.createFind = (body, area) => {
     swap.hidden = !area.isConnected; // Die Markdown-Ansicht ist nur zum Lesen.
     if (bar.hidden || !input.value) return;
     if (area.isConnected) {
-      box = h('div', { class: 'find-mirror', 'aria-hidden': 'true' }, `${area.value}\n\u200b`);
-      body.prepend(box); fit();
+      box = h('div', { class: 'find-mirror', 'aria-hidden': 'true' }, area.value);
+      body.prepend(box);
     } else box = view();
-    hits = markAll(box, pattern());
-    if (hits.length) show(Math.min(Math.max(at, 0), hits.length - 1), scroll); else count.textContent = '0/0';
+    hits = markAll(box);
+    // Der Zusatz kommt erst nach dem Markieren, damit etwa \s+ ihn nicht trifft.
+    if (area.isConnected) { box.append('\n\u200b'); fit(); }
+    if (hits.length) show(Math.min(Math.max(at, 0), hits.length - 1), scroll); else count.textContent = pattern() ? '0/0' : tr('err.regex');
+  }
+
+  function toggleRegex() {
+    regex = !regex;
+    toggle.setAttribute('aria-pressed', String(regex));
+    run(0); input.focus();
   }
 
   // Über execCommand bleibt die Änderung mit Rückgängig (Strg/Cmd+Z im Textfeld) umkehrbar.
@@ -100,10 +132,11 @@ window.createFind = (body, area) => {
   // Ersetzt den markierten Treffer und springt zum nächsten dahinter.
   function replaceOne() {
     if (!area.isConnected || !hits.length) return;
-    const m = [...area.value.matchAll(pattern())][cur];
-    const end = m.index + into.value.length;
-    insert(m.index, m.index + m[0].length, into.value);
-    const next = [...area.value.matchAll(pattern())].findIndex((x) => x.index >= end);
+    const m = matches(area.value)[cur];
+    const text = replacement(m);
+    const end = m.index + text.length;
+    insert(m.index, m.index + m[0].length, text);
+    const next = matches(area.value).findIndex((x) => x.index >= end);
     show(Math.max(next, 0));
   }
 
@@ -111,13 +144,15 @@ window.createFind = (body, area) => {
   function replaceAll() {
     if (!area.isConnected || !input.value) return;
     const text = area.value;
-    const all = [...text.matchAll(pattern())];
+    const all = matches(text);
     if (!all.length) return;
     const start = all[0].index;
     const last = all[all.length - 1];
     const end = last.index + last[0].length;
     const scroll = area.scrollTop;
-    insert(start, end, text.slice(start, end).replace(pattern(), () => into.value));
+    // Aus den Treffern im ganzen Text zusammengesetzt, damit ^, $ und Lookarounds denselben Zusammenhang sehen.
+    const replaced = all.map((m, i) => (i ? text.slice(all[i - 1].index + all[i - 1][0].length, m.index) : '') + replacement(m)).join('');
+    insert(start, end, replaced);
     area.scrollTop = scroll;
     toast(tr('preview.replaced', all.length));
   }

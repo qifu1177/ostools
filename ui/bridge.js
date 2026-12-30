@@ -19,7 +19,7 @@
     },
     files: {
       list: (path) => call('files_list', { path }),
-      search: (id, path, query, hidden) => call('files_search', { id, path, query, hidden }),
+      search: (id, path, query, regex, hidden) => call('files_search', { id, path, query, regex, hidden }),
       places: () => call('files_places'),
       mkdir: (dir, name) => call('files_mkdir', { dir, name }),
       mkfile: (dir, name) => call('files_mkfile', { dir, name }),
