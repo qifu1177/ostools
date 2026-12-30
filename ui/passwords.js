@@ -86,6 +86,7 @@
       state.items = items;
       if (!items.some((x) => x.key === state.current)) state.current = items[0]?.key ?? null;
       vault = true; loaded = true;
+      lastInput = Date.now();
       remember();
       setOpen(true); render();
     } catch (e) {
@@ -96,6 +97,26 @@
   el.append(side, grip, main, gate);
   translate(gate);
   setOpen(false);
+
+  // Entsperrten Tresor nach Inaktivität sperren. Verglichen wird die Uhrzeit, damit auch die Zeit im Ruhezustand zählt.
+  const IDLE_LIMIT = 5 * 60 * 1000;
+  let lastInput = Date.now();
+  async function lockIfIdle() {
+    if (!vault || !loaded || Date.now() - lastInput < IDLE_LIMIT) return;
+    // Ein offener Dialog kann den Titel eines Eintrags zeigen.
+    if ($('#dialog').open) $('#dialog').close();
+    closeMenu();
+    lock();
+    setOpen(false);
+    await guard();
+    if (!open) wrong.textContent = tr('access.idle');
+  }
+  const checkIdle = () => lockIfIdle().catch((e) => toast(tr(e.message)));
+  // Erst prüfen, dann zählen: Die erste Eingabe nach dem Ruhezustand darf die Frist nicht verlängern.
+  for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel']) {
+    window.addEventListener(type, () => { checkIdle(); lastInput = Date.now(); }, { capture: true, passive: true });
+  }
+  setInterval(checkIdle, 1000);
 
   function select(key) {
     state.current = key;
