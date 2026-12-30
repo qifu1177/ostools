@@ -28,8 +28,20 @@
   const envButton = iconBtn('plus', 'api.newEnv', () => newEnv(), 'ib');
   const main = h('section', { class: 'api-main' });
   const output = h('div', { class: 'api-response' });
+  // Breite des linken Bereichs; wird mit dem Zustand gespeichert, Doppelklick stellt den Standard wieder her.
+  const grip = h('div', { class: 'api-grip' });
+  const applySide = () => { if (state.side) el.style.setProperty('--api-side', `${state.side}px`); else el.style.removeProperty('--api-side'); };
+  grip.addEventListener('pointerdown', (e) => { if (e.button === 0) grip.setPointerCapture(e.pointerId); });
+  grip.addEventListener('pointermove', (e) => {
+    if (!grip.hasPointerCapture(e.pointerId)) return;
+    const all = el.getBoundingClientRect();
+    state.side = Math.round(Math.max(180, Math.min(all.width * 0.6, e.clientX - all.left)));
+    applySide();
+  });
+  grip.addEventListener('lostpointercapture', () => persist());
+  grip.addEventListener('dblclick', () => { delete state.side; applySide(); persist(); });
   el.append(h('aside', { class: 'api-side' }, h('div', { class: 'api-bar' }, search, newButton, importButton),
-    h('div', { class: 'api-bar' }, envSelect, editButton, envButton), list), main);
+    h('div', { class: 'api-bar' }, envSelect, editButton, envButton), list), grip, main);
 
   function add(item) {
     state.items.push(item);
@@ -305,8 +317,9 @@
   }
 
   window.initApi = (stored) => {
-    if (Array.isArray(stored?.items)) state = { items: stored.items, current: stored.current, envs: stored.envs ?? [], chosen: stored.chosen ?? {} };
+    if (Array.isArray(stored?.items)) state = { items: stored.items, current: stored.current, envs: stored.envs ?? [], chosen: stored.chosen ?? {}, side: stored.side };
     saved.api = state;
+    applySide();
     render();
   };
   document.addEventListener('lang', render);
