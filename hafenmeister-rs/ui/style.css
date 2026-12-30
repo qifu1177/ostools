@@ -203,12 +203,25 @@ dialog .buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap
 .transfer button[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: var(--deep); }
 .preview-head { flex: none; display: flex; align-items: center; gap: 6px; padding: 7px 8px; background: var(--shallow); }
 .preview-head strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#preview.full { position: fixed; inset: 0; z-index: 10; background: var(--deep); }
+.mac #preview.full .preview-head { padding-left: 88px; }
+.preview-find { flex: none; display: flex; align-items: center; gap: 4px; padding: 4px 8px; background: var(--shallow); }
+.preview-find input { flex: 1; min-width: 0; }
+.preview-find { flex-wrap: wrap; }
+.preview-replace { flex: 0 0 100%; display: flex; gap: 4px; }
+.find-count { min-width: 52px; text-align: right; color: var(--ink-2); font-size: 12px; }
 #preview > .note { padding: 6px 10px; background: var(--land); color: var(--ink); }
-.preview-body { flex: 1; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--coast); }
+.preview-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--coast); }
 .preview-body img, .preview-body video { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
 .preview-body img { object-fit: scale-down; }
 .preview-body iframe { flex: 1; width: 100%; border: 0; }
 .preview-body textarea { flex: 1; resize: none; border: 0; padding: 10px; background: var(--deep); color: var(--ink); font: 12.5px/1.5 ui-monospace, Menlo, Consolas, monospace; user-select: text; }
+/* Die Kopie mit den Treffern liegt hinter dem Textfeld und muss genauso umbrechen. */
+.find-mirror { position: absolute; top: 0; left: 0; height: 100%; overflow: hidden; padding: 10px; color: transparent; font: 12.5px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: break-word; }
+.find-mirror + textarea { position: relative; background: transparent; }
+mark.find-hit { background: var(--land); color: inherit; }
+.find-mirror mark.find-hit { color: transparent; }
+mark.find-hit.current { outline: 2px solid var(--mark); }
 .preview-body textarea:focus-visible, .markdown:focus-visible { outline-offset: -2px; }
 .markdown { flex: 1; overflow: auto; padding: 4px 16px 16px; overflow-wrap: anywhere; user-select: text; }
 .markdown pre { overflow: auto; padding: 10px; background: var(--shallow); }

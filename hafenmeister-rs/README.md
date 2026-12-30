@@ -42,6 +42,8 @@ nach einem Neustart erhalten. Im Raster bewegen die Pfeiltasten die Auswahl in a
 | F5 / F6 | Auswahl ins andere Fenster kopieren / verschieben |
 | F3 | Vorschau anstelle des rechten Fensters ein- oder ausblenden |
 | Strg+S | In der Vorschau speichern |
+| Strg+F (in der Vorschau) | In der Datei suchen; Enter / Umschalt+Enter springt zum nächsten / vorherigen Treffer |
+| Esc (in der Vorschau) | Suche schließen, dann Vollbild beenden |
 | F7 / F2 / Entf | Neuer Ordner / Umbenennen / In den Papierkorb |
 | Umschalt+F4 | Neue leere Datei |
 | Strg+T / Strg+W / Strg+Tab | Tab öffnen / schließen / wechseln |
@@ -111,6 +113,13 @@ F3 oder der Knopf „Vorschau“ zeigt rechts die links ausgewählte Datei: Bild
 Text und Markdown (UTF-8, bis 2 MB) lassen sich bearbeiten und speichern. Solange die Vorschau offen ist,
 ist das Übertragen ins rechte Fenster gesperrt. Welche Bild- und Videoformate laufen, hängt vom Webview des
 Systems ab; unter Linux zeigt WebKitGTK keine PDFs an.
+
+In Text und Markdown sucht die Lupe (Strg+F) ohne Beachtung der Groß-/Kleinschreibung, höchstens 2000 Treffer.
+Im Editor lässt sich der markierte Treffer (Enter im Ersetzen-Feld) oder alles auf einmal ersetzen; Strg+Z im Text
+macht das rückgängig.
+In der Markdown-Ansicht werden Treffer nicht gefunden, die über eine Formatierungsgrenze reichen. Der
+Vollbild-Knopf vergrößert die Vorschau auf das ganze App-Fenster; hat ein PDF den Fokus, beendet nur der Knopf
+die Ansicht, nicht Esc.
 
 ## Aufbau
 

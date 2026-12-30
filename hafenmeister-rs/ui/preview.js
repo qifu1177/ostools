@@ -33,12 +33,16 @@
     body: h('div', { class: 'preview-body' }),
     area: h('textarea', { spellcheck: 'false', 'data-i18n-aria': 'preview.editor', oninput: () => status() }),
   };
-  el.replaceChildren(h('div', { class: 'preview-head' }, ui.name, ui.mode, ui.discard, ui.save), ui.hint, ui.body);
+  const find = createFind(ui.body, ui.area);
+  let full = false;     // Vorschau füllt das ganze Fenster
+  ui.full = button('expand', 'preview.full', () => setFull(!full));
+  const head = h('div', { class: 'preview-head' }, ui.name, find.button, ui.mode, ui.discard, ui.save, ui.full);
+  el.replaceChildren(head, find.bar, ui.hint, ui.body);
   translate(el);
 
   const dirty = () => doc !== null && ui.area.value !== doc.text;
   const say = (node, key) => { node.dataset.i18n = key; node.textContent = key ? tr(key) : ''; };
-  const message = (key) => { const p = h('p', { class: 'empty' }); say(p, key); ui.body.replaceChildren(p); };
+  const message = (key) => { const p = h('p', { class: 'empty' }); say(p, key); ui.body.replaceChildren(p); find.refresh(); };
 
   function status() {
     const changed = dirty();
@@ -56,7 +60,7 @@
   async function render() {
     const mine = token;
     status();
-    if (kindOf(file.name) !== 'markdown' || editing) { ui.body.replaceChildren(ui.area); return; }
+    if (kindOf(file.name) !== 'markdown' || editing) { ui.body.replaceChildren(ui.area); find.refresh(); return; }
     try {
       const html = await api.preview.markdown(ui.area.value);
       if (mine !== token || editing) return;
@@ -65,6 +69,7 @@
       // Links dürfen die Oberfläche nicht wegnavigieren.
       for (const type of ['click', 'auxclick']) view.addEventListener(type, (e) => { if (e.target.closest('a')) e.preventDefault(); });
       ui.body.replaceChildren(view);
+      find.refresh();
     } catch (e) { showError(tr('preview.failed'), e); }
   }
 
@@ -100,6 +105,7 @@
       if (mine !== token) return;
       const p = h('p', { class: 'empty' }, tr(e.message));
       ui.body.replaceChildren(p);
+      find.refresh();
     }
   }
 
@@ -161,13 +167,27 @@
     return choice === 'save' ? save() : choice === 'discard';
   }
 
+  // Alles hinter der Vollansicht ist gesperrt, damit weder Tab noch Klick dorthin gelangen.
+  function setFull(on) {
+    full = on;
+    el.classList.toggle('full', on);
+    const behind = [$('.titlebar'), $('#jobs'), ...[...el.parentElement.children].filter((n) => n !== el)];
+    for (const node of behind) node.inert = on;
+    // In der Vollansicht ersetzt die Kopfzeile die Titelleiste zum Verschieben des Fensters.
+    for (const node of [head, ui.name]) node.toggleAttribute('data-tauri-drag-region', on);
+    setIcon(ui.full, on ? 'collapse' : 'expand', on ? 'preview.fullExit' : 'preview.full');
+    if (on) window.preview.focus();
+  }
+
   window.preview = {
+    isFull: () => full,
     isOpen: () => isOpen,
     contains: (node) => el.contains(node),
     update,
     open() { isOpen = true; el.hidden = false; latest = null; load(null); },
     async close() {
       if (!(await leave())) return false;
+      setFull(false); find.close();
       isOpen = false; el.hidden = true; token++; file = null; doc = null; latest = null;
       ui.body.replaceChildren();
       return true;
@@ -175,11 +195,19 @@
     focus() { (ui.body.querySelector('textarea, .markdown, video, iframe') ?? ui.save).focus(); },
   };
 
+  // Läuft vor dem Tastaturkürzel-Handler in files.js (Skriptreihenfolge).
   document.addEventListener('keydown', (e) => {
+    if (!isOpen || currentView !== 'files' || $('#dialog').open) return;
+    if (e.key === 'Escape' && (find.isOpen() || full)) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (find.isOpen()) find.close(); else setFull(false);
+      return;
+    }
     const mod = api.platform === 'darwin' ? e.metaKey : e.ctrlKey;
-    if (!isOpen || currentView !== 'files' || !mod || e.key.toLowerCase() !== 's' || $('#dialog').open) return;
-    e.preventDefault();
-    save().then(() => update(latest));
+    if (!mod) return;
+    const key = e.key.toLowerCase();
+    if (key === 's') { e.preventDefault(); save().then(() => update(latest)); }
+    if (key === 'f' && !e.shiftKey && (full || el.contains(e.target))) { e.preventDefault(); find.open(); }
   });
   document.addEventListener('lang', () => { if (isOpen) status(); });
   api.onClose(leave);

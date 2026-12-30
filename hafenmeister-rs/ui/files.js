@@ -588,6 +588,7 @@
       return;
     }
     if (k === 'F3') { done(); return togglePreview(); }
+    if (preview.isFull()) return; // Die Fenster dahinter reagieren nicht.
     // Im Editor gelten die gewohnten Tasten des Textfelds.
     if (preview.contains(e.target)) { if (k === 'Escape') panes[0].ui.list.focus(); return; }
     if (k === 'F5') { done(); return send('copy'); }
