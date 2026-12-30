@@ -128,8 +128,11 @@ ins rechte Fenster gesperrt.
 Der Menüpunkt „API testen“ sendet HTTP-Anfragen mit Methode, URL, Parametern, Headern und Body und zeigt Status, Dauer,
 Größe, Header und Inhalt der Antwort.
 
-Der Import liest Swagger 2.0 und OpenAPI 3.x als JSON oder YAML, von einer Adresse oder aus einer Datei. Anzugeben ist
-die Beschreibung selbst (etwa `…/openapi.json` oder `…/v3/api-docs`), nicht die Swagger-UI-Seite. Jede Operation wird zu
+Der Import liest Swagger 2.0 und OpenAPI 3.x als JSON oder YAML, von einer Adresse oder aus einer Datei. Als Adresse geht
+die Beschreibung selbst (etwa `…/openapi.json` oder `…/v3/api-docs`) oder die Swagger-UI-Seite (etwa
+`…/swagger-ui/index.html` oder `…/docs`). Bietet die Seite mehrere Beschreibungen an, gilt die erste; eine andere wählt
+man mit `?urls.primaryName=Name` in der Adresse. Seiten hinter einer Anmeldung und Seiten, die die Adresse erst zur
+Laufzeit zusammensetzen, werden nicht erkannt; dann die Adresse der Beschreibung angeben. Jede Operation wird zu
 einer Anfrage mit Beispiel-Body, gruppiert nach Tags. Platzhalter wie `{id}` in der URL sind vor dem Senden zu ersetzen.
 Ein erneuter Import mit gleichem Titel ersetzt die Sammlung nach einer Rückfrage.
 

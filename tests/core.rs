@@ -1390,3 +1390,99 @@ fn zip_laesst_verknuepfungen_aus_und_behaelt_rechte() {
     assert_eq!(fs::metadata(d.p("b/o/run")).unwrap().permissions().mode() & 0o777, 0o755);
     assert!(fs::symlink_metadata(d.p("b/o/link")).is_err());
 }
+
+/// Liefert die Seiten nach Pfad aus. Ein Inhalt „-> ziel“ ist eine Weiterleitung, Unbekanntes ergibt 404.
+fn http_site(pages: &'static [(&'static str, &'static str)]) -> String {
+    use std::io::Write;
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", server.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in server.incoming() {
+            let mut stream = stream.unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut first = String::new();
+            reader.read_line(&mut first).unwrap();
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap() > 2 {
+                line.clear();
+            }
+            let path = first.split([' ', '?']).nth(1).unwrap_or_default();
+            let body = pages.iter().find(|p| p.0 == path).map(|p| p.1);
+            let reply = match body {
+                Some(b) if b.starts_with("-> ") => format!("HTTP/1.1 302 Found\r\nLocation: {}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", &b[3..]),
+                Some(b) => format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}", b.len()),
+                None => "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into(),
+            };
+            stream.write_all(reply.as_bytes()).unwrap();
+        }
+    });
+    url
+}
+
+fn imported(url: &str) -> (String, String) {
+    let spec = api::import(url).unwrap();
+    (spec.title, spec.variables[0].1.clone())
+}
+
+#[test]
+fn swagger_ui_mit_initializer() {
+    let url = http_site(&[
+        ("/ui", "-> /ui/index.html"),
+        ("/ui/index.html", r#"<html><script src="./swagger-ui-bundle.js"></script><script src="./swagger-initializer.js" charset="UTF-8"></script></html>"#),
+        ("/ui/swagger-ui-bundle.js", r#"url: "falsch.json""#),
+        ("/ui/swagger-initializer.js", "window.ui = SwaggerUIBundle({\n  // url: 'alt.json',\n  validatorUrl: 'v',\n  url: \"spec.json\",\n});"),
+        ("/ui/spec.json", r#"{"openapi":"3.0.0","info":{"title":"A"},"paths":{"/a":{"get":{}}}}"#),
+    ]);
+    assert_eq!(imported(&format!("{url}/ui")), ("A".into(), url));
+}
+
+#[test]
+fn swagger_ui_mit_eingebetteter_adresse() {
+    // FastAPI
+    let url = http_site(&[
+        ("/docs", "<!DOCTYPE html><script>const ui = SwaggerUIBundle({ url: '/openapi.json', oauth2RedirectUrl: 'x' })</script>"),
+        ("/openapi.json", r#"{"openapi":"3.1.0","info":{"title":"F"},"paths":{"/a":{"get":{}}}}"#),
+    ]);
+    assert_eq!(imported(&format!("{url}/docs")), ("F".into(), url));
+}
+
+#[test]
+fn swagger_ui_mit_mehreren_beschreibungen() {
+    // Swashbuckle: relative Adressen in index.js
+    let url = http_site(&[
+        ("/swagger/index.html", r#"<html><script src="index.js"></script></html>"#),
+        ("/swagger/index.js", r#"var c = JSON.parse('{"urls":[{"url":"v1/swagger.json","name":"API V1"},{"url":"v2/swagger.json","name":"API V2"}]}');"#),
+        ("/swagger/v1/swagger.json", r#"{"openapi":"3.0.1","info":{"title":"V1"},"paths":{"/a":{"get":{}}}}"#),
+        ("/swagger/v2/swagger.json", r#"{"openapi":"3.0.1","info":{"title":"V2"},"paths":{"/a":{"get":{}}}}"#),
+    ]);
+    assert_eq!(imported(&format!("{url}/swagger/index.html")).0, "V1");
+    assert_eq!(imported(&format!("{url}/swagger/index.html?urls.primaryName=API%20V2")).0, "V2");
+}
+
+#[test]
+fn swagger_ui_mit_konfiguration() {
+    // springdoc: die Vorgabe Petstore darf nicht gewinnen
+    let url = http_site(&[
+        ("/swagger-ui/index.html", r#"<html><script src="./swagger-initializer.js"></script></html>"#),
+        ("/swagger-ui/swagger-initializer.js", r#"SwaggerUIBundle({ url: "https://petstore.invalid/swagger.json", "configUrl" : "/v3/api-docs/swagger-config" });"#),
+        ("/v3/api-docs/swagger-config", r#"{"configUrl":"/v3/api-docs/swagger-config","url":"/v3/api-docs"}"#),
+        ("/v3/api-docs", r#"{"openapi":"3.0.1","info":{"title":"S"},"paths":{"/a":{"get":{}}}}"#),
+    ]);
+    assert_eq!(imported(&format!("{url}/swagger-ui/index.html")).0, "S");
+}
+
+#[test]
+fn swagger_ui_mit_eingebetteter_beschreibung() {
+    // NestJS
+    let url = http_site(&[
+        ("/api", r#"<html><script src="./api/swagger-ui-init.js"></script></html>"#),
+        ("/api/swagger-ui-init.js", r#"let url = window.location.search; let options = { "swaggerDoc": {"openapi":"3.0.0","info":{"title":"N"},"servers":[],"paths":{"/a":{"get":{}}}}, "customOptions": {} };"#),
+    ]);
+    assert_eq!(imported(&format!("{url}/api")), ("N".into(), url));
+}
+
+#[test]
+fn seite_ohne_beschreibung() {
+    let url = http_site(&[("/", "<html><body>Hallo</body></html>")]);
+    assert!(api::import(&url).unwrap_err().starts_with("err.api_spec"));
+}

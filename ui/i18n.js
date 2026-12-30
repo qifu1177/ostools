@@ -433,7 +433,7 @@ const TEXTS = {
   'nav.api': ['API testen', 'API test', '接口测试'],
   'api.new': ['Neue Anfrage', 'New request', '新建请求'],
   'api.import': ['Swagger / OpenAPI importieren', 'Import Swagger / OpenAPI', '导入 Swagger / OpenAPI'],
-  'api.importHint': ['Adresse der JSON- oder YAML-Beschreibung eingeben (nicht die Swagger-UI-Seite) oder eine Datei wählen.', 'Enter the address of the JSON or YAML description (not the Swagger UI page) or choose a file.', '请输入 JSON 或 YAML 描述文件的地址（不是 Swagger UI 页面），或选择文件。'],
+  'api.importHint': ['Adresse der Swagger-UI-Seite oder der JSON-/YAML-Beschreibung eingeben oder eine Datei wählen.', 'Enter the address of the Swagger UI page or of the JSON/YAML description, or choose a file.', '请输入 Swagger UI 页面或 JSON/YAML 描述文件的地址，或选择文件。'],
   'api.importFile': ['Beschreibung als Datei', 'Description file', '描述文件'],
   'api.importGo': ['Importieren', 'Import', '导入'],
   'api.importing': ['Wird importiert …', 'Importing …', '正在导入 …'],

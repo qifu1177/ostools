@@ -5,7 +5,8 @@ use serde_json::{json, Map, Value};
 use std::io::Read;
 use std::time::{Duration, Instant};
 use ureq::tls::{RootCerts, TlsConfig};
-use ureq::{http, Agent};
+use ureq::{http, Agent, ResponseExt};
+use url::Url;
 
 /// Längere Antworten werden gekürzt angezeigt.
 pub const MAX_BODY: u64 = 2 * 1024 * 1024;
@@ -41,6 +42,8 @@ pub struct Response {
 }
 
 struct Raw {
+    /// Adresse nach allen Weiterleitungen.
+    url: String,
     status: http::StatusCode,
     headers: Vec<(String, String)>,
     bytes: Vec<u8>,
@@ -75,13 +78,14 @@ fn fetch(req: &Request, limit: u64) -> Result<Raw, String> {
         agent.run(builder.body(body).map_err(|e| fail(&e))?)
     };
     let mut response = response.map_err(|e| fail(&e))?;
+    let url = response.get_uri().to_string();
     let status = response.status();
     let headers = response.headers().iter().map(|(n, v)| (n.to_string(), String::from_utf8_lossy(v.as_bytes()).into_owned())).collect();
     let mut bytes = Vec::new();
     response.body_mut().as_reader().take(limit + 1).read_to_end(&mut bytes).map_err(|e| fail(&e))?;
     let truncated = bytes.len() as u64 > limit;
     bytes.truncate(limit as usize);
-    Ok(Raw { status, headers, bytes, truncated })
+    Ok(Raw { url, status, headers, bytes, truncated })
 }
 
 pub fn send(req: &Request) -> Result<Response, String> {
@@ -142,21 +146,107 @@ pub struct Spec {
     pub variables: Vec<(String, String)>,
 }
 
-/// `source` ist die Adresse der Beschreibung oder ihr Inhalt (JSON oder YAML).
+/// `source` ist die Adresse der Beschreibung bzw. der Swagger-UI-Seite oder der Inhalt der Beschreibung (JSON oder YAML).
 pub fn import(source: &str) -> Result<Spec, String> {
     let source = source.trim();
-    if source.starts_with("http://") || source.starts_with("https://") {
-        let raw = fetch(&Request { method: "GET".into(), url: source.into(), ..Default::default() }, MAX_SPEC)?;
-        if !raw.status.is_success() {
-            return Err(msg("err.api_status", &[&raw.status.to_string()]));
-        }
-        if raw.truncated {
-            return Err(msg("err.api_spec_big", &[]));
-        }
-        parse_spec(&String::from_utf8_lossy(&raw.bytes), source)
-    } else {
-        parse_spec(source, "")
+    if !source.starts_with("http://") && !source.starts_with("https://") {
+        return parse_spec(source, "");
     }
+    let (url, content) = download(source)?;
+    if content.trim_start_matches('\u{feff}').trim_start().starts_with('<') {
+        import_page(source, &url, &content)
+    } else {
+        parse_spec(&content, &url)
+    }
+}
+
+/// Liefert die Adresse nach allen Weiterleitungen und den Inhalt.
+fn download(url: &str) -> Result<(String, String), String> {
+    let raw = fetch(&Request { method: "GET".into(), url: url.into(), ..Default::default() }, MAX_SPEC)?;
+    if !raw.status.is_success() {
+        return Err(msg("err.api_status", &[&raw.status.to_string()]));
+    }
+    if raw.truncated {
+        return Err(msg("err.api_spec_big", &[]));
+    }
+    Ok((raw.url, String::from_utf8_lossy(&raw.bytes).into_owned()))
+}
+
+/// Sucht in einer Swagger-UI-Seite und ihren Startskripten nach der Beschreibung.
+/// `asked` ist die eingegebene Adresse, `page` die nach Weiterleitungen.
+fn import_page(asked: &str, page: &str, html: &str) -> Result<Spec, String> {
+    let not_found = || msg("err.api_spec", &[]);
+    let base = Url::parse(page).map_err(|_| not_found())?;
+    // Bei mehreren Beschreibungen wählt die Seite über diesen Parameter aus, sonst gilt die erste.
+    let primary = Url::parse(asked).ok().and_then(|u| u.query_pairs().find(|(k, _)| k == "urls.primaryName").map(|(_, v)| v.into_owned()));
+    let mut text = html.to_owned();
+    for src in start_scripts(html) {
+        if let Ok((_, script)) = base.join(src).map_err(|_| not_found()).and_then(|u| download(u.as_str())) {
+            text.push('\n');
+            text.push_str(&script);
+        }
+    }
+    let text: String = text.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
+
+    // NestJS und swagger-ui-express betten die Beschreibung in das Skript ein.
+    let embedded = after(&text, "swaggerDoc").find_map(|rest| {
+        let mut values = serde_json::Deserializer::from_str(rest).into_iter::<Value>();
+        values.next()?.ok().filter(Value::is_object)?;
+        Some(&rest[..values.byte_offset()])
+    });
+    if let Some(doc) = embedded {
+        return parse_spec(doc, page);
+    }
+    // springdoc nennt eine Konfiguration; die Adresse daneben ist dann nur die Vorgabe von Swagger UI.
+    let configured = strings(&text, "configUrl")
+        .next()
+        .and_then(|c| base.join(&c).ok())
+        .and_then(|u| download(u.as_str()).ok())
+        .and_then(|(_, config)| spec_link(&config, primary.as_deref()));
+    let link = configured.or_else(|| spec_link(&text, primary.as_deref())).ok_or_else(not_found)?;
+    let (url, content) = download(base.join(&link).map_err(|_| not_found())?.as_str())?;
+    parse_spec(&content, &url)
+}
+
+/// Nur die Skripte, die Swagger UI einrichten; das große Bundle bleibt außen vor.
+fn start_scripts(html: &str) -> impl Iterator<Item = &str> {
+    html.split("<script")
+        .skip(1)
+        .filter_map(|tag| quoted(tag.split('>').next()?.split_once("src=")?.1))
+        .filter(|src| {
+            let path = src.split(['?', '#']).next().unwrap_or_default();
+            let file = path.rsplit('/').next().unwrap_or_default();
+            file.contains("init") || file == "index.js"
+        })
+}
+
+/// Alles hinter jedem „key:“, in JavaScript wie in JSON.
+fn after<'a>(text: &'a str, key: &'a str) -> impl Iterator<Item = &'a str> {
+    text.match_indices(key).filter_map(move |(i, _)| {
+        if text[..i].chars().next_back().is_some_and(|c| c.is_alphanumeric() || "_.$".contains(c)) {
+            return None;
+        }
+        let rest = text[i + key.len()..].trim_start_matches(['"', '\'']).trim_start();
+        Some(rest.strip_prefix(':')?.trim_start())
+    })
+}
+
+/// Inhalt der Zeichenkette, mit der `text` beginnt.
+fn quoted(text: &str) -> Option<&str> {
+    let quote = text.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+    text[1..].split_once(quote).map(|(value, _)| value)
+}
+
+fn strings<'a>(text: &'a str, key: &'a str) -> impl Iterator<Item = String> + 'a {
+    after(text, key).filter_map(quoted).filter(|s| !s.is_empty()).map(|s| s.replace("\\/", "/"))
+}
+
+/// Adresse aus `url` oder `urls`, bevorzugt die mit dem Namen `primary`.
+fn spec_link(text: &str, primary: Option<&str>) -> Option<String> {
+    primary
+        .and_then(|p| text.split('}').find(|part| strings(part, "name").any(|n| n == p)))
+        .and_then(|part| strings(part, "url").next())
+        .or_else(|| strings(text, "url").next())
 }
 
 fn yaml_to_json(value: serde_norway::Value) -> Value {
