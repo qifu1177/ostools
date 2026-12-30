@@ -144,7 +144,7 @@ pub enum Action {
     /// Zweig der Gegenstelle als lokalen Zweig auschecken
     Track { name: String },
     Branch { name: String, at: String },
-    DeleteBranch { name: String },
+    DeleteBranch { names: Vec<String> },
     Fetch,
     Pull,
     Push,
@@ -582,10 +582,17 @@ pub fn act(root: &str, action: &Action) -> Result<(), String> {
             check_name(at)?;
             run(&["checkout", "-b", name, at, "--"])
         }
-        // -d statt -D: Nicht zusammengeführte Arbeit geht so nicht verloren.
-        Action::DeleteBranch { name } => {
-            check_name(name)?;
-            run(&["branch", "-d", name])
+        // -D: Auch nicht zusammengeführte Zweige; davor warnt die Oberfläche.
+        // Lässt sich einer nicht löschen, löscht git die übrigen trotzdem und meldet den Fehler.
+        Action::DeleteBranch { names } => {
+            names.iter().try_for_each(|name| check_name(name))?;
+            // Ohne Namen meldet git einen Fehler.
+            if names.is_empty() {
+                return Ok(());
+            }
+            let mut args = vec!["branch", "-D"];
+            args.extend(names.iter().map(String::as_str));
+            run(&args)
         }
         Action::Fetch => run(&["fetch", "--all", "--prune"]),
         // Nur vorspulen; ein Merge oder Rebase bleibt eine bewusste Entscheidung im Terminal.

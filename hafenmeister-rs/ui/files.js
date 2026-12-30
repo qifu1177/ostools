@@ -644,6 +644,7 @@
     places = await api.files.places().catch(() => places);
     const home = places.folders[0]?.path || places.drives[0]?.path || '/';
     initSettings(state?.settings);
+    saved.gitSide = state?.gitSide;
     formats();
     const s = state?.files; showHidden = Boolean(s?.showHidden);
     applySplit(s?.split); splitHandlers();

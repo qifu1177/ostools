@@ -80,7 +80,8 @@ Repository, in dem der Ordner des linken Fensters liegt. Aufbau und Bedienung fo
   eigene Zeilen obenan (höchstens 1000 Commits)
 - Suche im Verlauf nach Betreff, Autor, Commit-ID (ab 4 Zeichen), Zweig und Tag (Strg/Cmd+F; Enter und Umschalt+Enter
   springen zum nächsten bzw. vorherigen Treffer, Esc leert). Durchsucht werden nur die gezeigten Commits.
-- Seitenleiste mit Zweigen, Gegenstellen, Tags und Stashes (Doppelklick: auschecken bzw. Stash anwenden)
+- Seitenleiste mit Zweigen, Gegenstellen, Tags und Stashes (Doppelklick: auschecken bzw. Stash anwenden). Ihre Breite lässt sich
+  am rechten Rand ziehen (Doppelklick auf den Rand: Standardbreite).
 - Unter dem Verlauf Commit-Angaben, geänderte Dateien und Diff
 - Commit-Ansicht: Dateien vormerken und zurücknehmen (Doppelklick oder Enter), committen, amend, committen und pushen
   (Strg/Cmd+Enter committet)
@@ -88,6 +89,8 @@ Repository, in dem der Ordner des linken Fensters liegt. Aufbau und Bedienung fo
   über den Knopf darüber vormerken oder zurücknehmen. Nicht vorgemerkte Zeilen lassen sich nach einer Rückfrage auch
   verwerfen; das ändert die Datei und lässt sich nicht rückgängig machen.
 - Pull (nur vorspulen), Push, Fetch, Stash, Zweig anlegen und löschen über Knöpfe und Kontextmenüs
+- Löschen entfernt nach einer Rückfrage auch nicht zusammengeführte Zweige (`git branch -D`). Der Knopf neben
+  „Zweige“ löscht alle lokalen Zweige außer dem ausgecheckten.
 - Merge und Rebase über das Kontextmenü eines Zweigs, Tags oder Commits, Cherry-Pick über das eines Commits (bei
   Merge-Commits gegenüber dem ersten Elternteil). Bleibt ein Vorgang offen, zeigt eine Leiste Fortsetzen, Auslassen und
   Abbrechen. Konflikte werden in einem Editor bereinigt und dann in der Commit-Ansicht vorgemerkt.
