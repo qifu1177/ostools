@@ -344,6 +344,8 @@ const TEXTS = {
   'git.stageAll': ['Alle vormerken', 'Stage all', '全部暂存'],
   'git.unstage': ['Zurücknehmen', 'Unstage', '取消暂存'],
   'git.unstageAll': ['Alle zurücknehmen', 'Unstage all', '全部取消'],
+  'git.ignore': ['Ignorieren (.gitignore)', 'Ignore (.gitignore)', '忽略 (.gitignore)'],
+  'git.ignoreDir': ['Ordner ignorieren: {0}', 'Ignore folder: {0}', '忽略文件夹：{0}'],
   'git.stageLines': ['Zeilen vormerken ({0})', 'Stage lines ({0})', '暂存所选行 ({0})'],
   'git.unstageLines': ['Zeilen zurücknehmen ({0})', 'Unstage lines ({0})', '取消暂存所选行 ({0})'],
   'git.discardLines': ['Zeilen verwerfen ({0})', 'Discard lines ({0})', '放弃所选行 ({0})'],

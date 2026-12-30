@@ -1251,3 +1251,42 @@ fn geheime_formularfelder_stehen_verschluesselt_in_der_datei() {
     assert!(secrets::seal(&mut locked, &stored, || None));
     assert_eq!(locked, stored);
 }
+
+#[test]
+fn git_ignorieren() {
+    let tmp = Tmp::new();
+    let dir = repo(&tmp);
+    fs::write(tmp.p("a/da"), "1\n").unwrap();
+    stage(&dir, &["da"]);
+    commit(&dir, "eins");
+    // Vorhandener Eintrag ohne Zeilenende darf nicht mit dem neuen verschmelzen.
+    fs::write(tmp.p("a/.gitignore"), "alt").unwrap();
+    fs::create_dir(tmp.p("a/sub")).unwrap();
+    let names = ["#x", "!y", "a[1].txt", "ende ", "sub/neu"];
+    for name in names.iter().chain(&["a1.txt", "neu"]) {
+        fs::write(tmp.p(&format!("a/{name}")), "x").unwrap();
+    }
+    let ignore = |paths: &[&str]| git::act(&dir, &Action::Ignore { paths: paths.iter().map(|p| p.to_string()).collect() });
+    ignore(&names).unwrap();
+    // Nur genau die gewählten Dateien verschwinden; „sub/neu“ trifft nicht auch „neu“.
+    let left: Vec<_> = codes(&dir).into_iter().map(|c| c.0).collect();
+    assert_eq!(left, [".gitignore", "a1.txt", "neu"]);
+    assert!(tmp.read("a/.gitignore").starts_with("alt\n/#x\n"));
+
+    // Versionierte, fremde und erfundene Pfade ändern nichts.
+    let before = tmp.read("a/.gitignore");
+    for path in ["da", "../b", "gibt-es-nicht", "neu\n*"] {
+        assert!(ignore(&[path]).unwrap_err().starts_with("err.git_name"), "{path:?}");
+    }
+    assert_eq!(tmp.read("a/.gitignore"), before);
+
+    // Ein Ordner wird ein einziger Eintrag, auch mit Sonderzeichen im Namen.
+    fs::create_dir_all(tmp.p("a/bau [1]/tief")).unwrap();
+    fs::write(tmp.p("a/bau [1]/tief/x"), "x").unwrap();
+    ignore(&["bau [1]/"]).unwrap();
+    assert!(tmp.read("a/.gitignore").ends_with("\n/bau \\[1]/\n"));
+    assert_eq!(codes(&dir).len(), 3);
+    for path in ["gibt-es-nicht/", "../", "/"] {
+        assert!(ignore(&[path]).unwrap_err().starts_with("err.git_name"), "{path:?}");
+    }
+}

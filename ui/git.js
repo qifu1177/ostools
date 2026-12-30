@@ -288,9 +288,15 @@
         if (!path) return;
         if (!list.sel.has(path)) list.select(path);
         const off = !fileStart(list, path);
+        // Ignorieren lassen sich nur neue Dateien; bei Mehrfachauswahl alle neuen darin.
+        const fresh = list === unstaged ? unstagedOf(repo.status).filter((f) => f.code === '?' && list.sel.has(f.path)).map((f) => f.path) : [];
+        // Je ein Eintrag für jeden Ordner über der angeklickten neuen Datei, vom obersten an.
+        const dirs = fresh.includes(path) ? path.split('/').slice(0, -1).map((_, i, parts) => `${parts.slice(0, i + 1).join('/')}/`) : [];
         openMenu(e.clientX, e.clientY, [
           { label: tr('git.fileHistory'), disabled: off, run: () => openFile(list, path, 'diff') },
           { label: tr('git.blame'), disabled: off, run: () => openFile(list, path, 'blame') },
+          ...(fresh.length ? ['-', { label: tr('git.ignore'), run: () => act({ op: 'ignore', paths: fresh }) }] : []),
+          ...dirs.map((dir) => ({ label: tr('git.ignoreDir', dir), run: () => act({ op: 'ignore', paths: [dir] }) })),
         ]);
       });
     }

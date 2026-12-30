@@ -87,6 +87,9 @@ Repository, in dem der Ordner des linken Fensters liegt. Aufbau und Bedienung fo
 - Unter dem Verlauf Commit-Angaben, geänderte Dateien und Diff
 - Commit-Ansicht: Dateien vormerken und zurücknehmen (Doppelklick oder Enter), committen, amend, committen und pushen
   (Strg/Cmd+Enter committet)
+- Ignorieren: Rechtsklick auf neue (unversionierte) Dateien unter „Nicht vorgemerkt“ trägt sie in die `.gitignore` im
+  Wurzelordner des Repositorys ein, auch bei Mehrfachauswahl. „Ordner ignorieren“ trägt stattdessen einen der
+  übergeordneten Ordner der angeklickten Datei ein.
 - Einzelne Zeilen: In der Commit-Ansicht geänderte Zeilen im Diff anklicken (Umschalt-Klick für einen Bereich) und
   über den Knopf darüber vormerken oder zurücknehmen. Nicht vorgemerkte Zeilen lassen sich nach einer Rückfrage auch
   verwerfen; das ändert die Datei und lässt sich nicht rückgängig machen.

@@ -134,6 +134,8 @@ pub enum ResetMode {
 pub enum Action {
     Stage { paths: Vec<String> },
     Unstage { paths: Vec<String> },
+    /// Unversionierte Dateien in die .gitignore im Wurzelordner eintragen; mit „/“ am Ende ist es ein Ordner
+    Ignore { paths: Vec<String> },
     /// Einzelne Zeilen vormerken (`target` = Arbeitsverzeichnis) oder zurücknehmen (`target` = Index).
     /// `lines` zählen im angezeigten Diff `shown`.
     Lines { target: Target, lines: Vec<usize>, shown: String },
@@ -560,6 +562,7 @@ pub fn act(root: &str, action: &Action) -> Result<(), String> {
     match action {
         Action::Stage { paths } => with_paths(&["add", "-A"], paths),
         Action::Unstage { paths } => with_paths(&["reset", "-q"], paths),
+        Action::Ignore { paths } => ignore(root, paths),
         Action::Lines { target, lines, shown } => apply_lines(root, target, lines, shown, false),
         Action::DiscardLines { target, lines, shown } => apply_lines(root, target, lines, shown, true),
         Action::Commit { message, amend } => {
@@ -634,6 +637,49 @@ pub fn act(root: &str, action: &Action) -> Result<(), String> {
             run(&["stash", "drop", name])
         }
     }
+}
+
+fn ignore(root: &str, paths: &[String]) -> Result<(), String> {
+    let status = parse_status(&git(root, &["status", "--porcelain=v1", "-z", "--untracked-files=all"])?);
+    let mut added = String::new();
+    for path in paths {
+        // Versionierte Dateien ignoriert git nicht, und ein Zeilenumbruch ergäbe ein zweites Muster.
+        let new = |c: &Change| c.index == '?' && (c.path == *path || (path.ends_with('/') && c.path.starts_with(path.as_str())));
+        if path.contains(['\n', '\r']) || !status.iter().any(new) {
+            return Err(msg("err.git_name", &[path]));
+        }
+        // Der „/“ am Anfang bindet das Muster an genau diesen Pfad; er entschärft auch „#“ und „!“.
+        added.push('/');
+        let name = path.trim_end_matches(' ');
+        for c in name.chars() {
+            if matches!(c, '\\' | '*' | '?' | '[') {
+                added.push('\\');
+            }
+            added.push(c);
+        }
+        // Leerzeichen am Ende zählen nur mit „\“.
+        added.push_str(&"\\ ".repeat(path.len() - name.len()));
+        added.push('\n');
+    }
+    if added.is_empty() {
+        return Ok(());
+    }
+    let file = Path::new(root).join(".gitignore");
+    let failed = |e: std::io::Error| msg("err.git", &[&e.to_string()]);
+    // Ein Link könnte aus dem Repository herausführen.
+    if file.is_symlink() {
+        return Err(msg("err.git_name", &[".gitignore"]));
+    }
+    let old = match std::fs::read(&file) {
+        Ok(old) => old,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(failed(e)),
+    };
+    if old.last().is_some_and(|&b| b != b'\n') {
+        added.insert(0, '\n');
+    }
+    let mut out = std::fs::OpenOptions::new().append(true).create(true).open(&file).map_err(failed)?;
+    out.write_all(added.as_bytes()).map_err(failed)
 }
 
 /// Cherry-Pick oder Revert eines Commits. Bei einem Merge-Commit zählen die Änderungen gegenüber dem ersten Elternteil.
