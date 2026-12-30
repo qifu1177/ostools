@@ -1,5 +1,5 @@
 'use strict';
-// Vorschau anstelle des rechten Fensters: Bild, Video, PDF, Markdown und Text (Markdown und Text bearbeitbar).
+// Vorschau anstelle des rechten Fensters: Bild, Video, PDF, Markdown und Text (PNG, JPEG, Markdown und Text bearbeitbar).
 (() => {
   const api = window.api;
   const KINDS = {
@@ -8,6 +8,9 @@
     pdf: ['pdf'],
     markdown: ['md', 'markdown', 'mdown', 'mkd'],
   };
+  // Nur diese Bildformate lassen sich bearbeiten und wieder speichern.
+  const EDITABLE = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
+  const imageType = (name) => EDITABLE[name.slice(name.lastIndexOf('.') + 1).toLowerCase()];
   // Alles Übrige wird als Text versucht; das Backend weist Binärdateien ab.
   const kindOf = (name) => {
     const ext = name.slice(name.lastIndexOf('.') + 1).toLowerCase();
@@ -17,8 +20,9 @@
   let isOpen = false;
   let file = null;      // gezeigter Eintrag
   let latest = null;    // zuletzt ausgewählter Eintrag
-  let doc = null;       // { text, crlf, mtime }, nur bei Text und Markdown
-  let editing = false;  // Markdown: Quelltext statt Ansicht
+  let doc = null;       // { text, crlf, mtime } bei Text und Markdown, { mtime } beim Bearbeiten eines Bilds
+  let picture = null;   // Bildeditor
+  let editing = false;  // Markdown: Quelltext statt Ansicht; Bild: Editor statt Anzeige
   let saving = false;
   let token = 0;
 
@@ -26,7 +30,7 @@
   const button = (icon, key, run, cls = '') => iconBtn(icon, key, run, `ib ${cls}`);
   const ui = {
     name: h('strong'),
-    mode: button('rename', 'preview.edit', () => { editing = !editing; render(); }),
+    mode: button('rename', 'preview.edit', () => toggleMode()),
     discard: button('discard', 'preview.discard', () => discard()),
     save: button('save', 'preview.save', () => save().then(() => update(latest)), 'primary'),
     hint: h('p', { class: 'note', role: 'status' }),
@@ -40,21 +44,23 @@
   el.replaceChildren(head, find.bar, ui.hint, ui.body);
   translate(el);
 
-  const dirty = () => doc !== null && ui.area.value !== doc.text;
+  const dirty = () => (picture ? picture.dirty() : doc !== null && doc.text !== undefined && ui.area.value !== doc.text);
   const say = (node, key) => { node.dataset.i18n = key; node.textContent = key ? tr(key) : ''; };
   const message = (key) => { const p = h('p', { class: 'empty' }); say(p, key); ui.body.replaceChildren(p); find.refresh(); };
 
   function status() {
     const changed = dirty();
+    if (picture) picture.el.inert = saving;
     ui.name.textContent = file?.name ?? tr('preview.title');
     ui.name.title = file?.path ?? '';
-    ui.mode.hidden = !doc || kindOf(file.name) !== 'markdown';
+    ui.mode.hidden = !file || !(imageType(file.name) || (doc && kindOf(file.name) === 'markdown'));
     setIcon(ui.mode, editing ? 'eye' : 'rename', editing ? 'preview.render' : 'preview.edit');
     ui.save.hidden = ui.discard.hidden = !doc;
     ui.save.disabled = ui.discard.disabled = !changed || saving;
     const pinned = changed && latest?.path !== file.path;
     ui.hint.hidden = !changed;
-    say(ui.hint, pinned ? 'preview.pinned' : changed ? 'preview.unsaved' : '');
+    const unsaved = !picture ? 'preview.unsaved' : imageType(file.name) === 'image/jpeg' ? 'img.lossJpeg' : 'img.lossPng';
+    say(ui.hint, pinned ? 'preview.pinned' : changed ? unsaved : '');
   }
 
   async function render() {
@@ -73,6 +79,25 @@
     } catch (e) { showError(tr('preview.failed'), e); }
   }
 
+  async function toggleMode() {
+    if (kindOf(file.name) === 'markdown') { editing = !editing; render(); return; }
+    if (!(await leave())) return;
+    editing = latest?.path === file.path && !editing;
+    load(latest);
+  }
+
+  async function edit(mine) {
+    const read = await api.preview.readImage(file.path);
+    if (mine !== token) return;
+    const editor = await createImageEditor(read.bytes, imageType(file.name), () => status(), () => update(latest));
+    if (mine !== token) return;
+    picture = editor;
+    doc = { mtime: read.mtime };
+    ui.body.replaceChildren(editor.el);
+    find.refresh();
+    status();
+  }
+
   function media(kind, src) {
     const failed = () => message('preview.mediaFailed');
     if (kind === 'image') return h('img', { src, alt: file.name, onerror: failed });
@@ -82,7 +107,7 @@
 
   async function load(next) {
     const mine = ++token;
-    file = next; doc = null;
+    file = next; doc = null; picture = null;
     status();
     if (!next) { message('preview.none'); return; }
     message('preview.loading');
@@ -95,6 +120,8 @@
         doc = { ...read, text: ui.area.value };
         ui.area.scrollTop = 0;
         await render();
+      } else if (editing && imageType(next.name)) {
+        await edit(mine);
       } else {
         await api.preview.allow(next.path);
         if (mine !== token) return;
@@ -113,19 +140,20 @@
   function update(next) {
     if (!isOpen) return;
     latest = next;
-    if (dirty() || saving) { status(); return; }
+    if (dirty() || saving || picture?.busy()) { status(); return; }
     if (next?.path === file?.path && next?.mtime === file?.mtime && next?.size === file?.size) return;
     if (next?.path !== file?.path) editing = false;
     load(next);
   }
 
-  async function write(text, expected) {
+  // put(expected) speichert; null überschreibt ohne Prüfung.
+  async function write(put, expected) {
     try {
-      return await api.preview.write(file.path, text, doc.crlf, expected);
+      return await put(expected);
     } catch (e) {
       if (e.message !== 'err.changed_on_disk') throw e;
       const choice = await ask({ title: tr('preview.changedTitle', file.name), body: tr(e.message), buttons: [{ label: tr('preview.overwrite'), value: 'ok', kind: 'danger' }] });
-      return choice === 'ok' ? api.preview.write(file.path, text, doc.crlf, null) : null;
+      return choice === 'ok' ? put(null) : null;
     }
   }
 
@@ -135,10 +163,16 @@
     if (!dirty()) return true;
     saving = true; status();
     const text = ui.area.value;
+    const { path } = file;
     try {
-      const done = await write(text, doc.mtime);
+      const image = picture ? await picture.encode() : null;
+      const put = image
+        ? (expected) => api.preview.writeImage(path, image.bytes, expected)
+        : (expected) => api.preview.write(path, text, doc.crlf, expected);
+      const done = await write(put, doc.mtime);
       if (!done) return false;
-      doc = { ...doc, text, mtime: done.mtime };
+      image?.commit();
+      doc = image ? { mtime: done.mtime } : { ...doc, text, mtime: done.mtime };
       const same = latest?.path === file.path;
       file = { ...file, mtime: done.mtime, size: done.size };
       if (same) latest = file;
@@ -153,14 +187,15 @@
   }
 
   function discard() {
-    ui.area.value = doc.text;
+    if (!picture) ui.area.value = doc.text;
     // Neu lesen: Die Datei kann sich inzwischen geändert haben oder die Auswahl gewechselt sein.
-    if (latest?.path !== file.path) editing = false;
+    if (picture || latest?.path !== file.path) editing = false;
     load(latest);
   }
 
   // Fragt vor dem Verlassen nach; false heißt: weiter bearbeiten.
   async function leave() {
+    if (saving) { toast(tr('preview.saving')); return false; }
     if (!dirty()) return true;
     if ($('#dialog').open) return false;
     const choice = await ask({ title: tr('preview.leaveAsk', file.name), buttons: [{ label: tr('preview.discard'), value: 'discard', kind: 'danger' }, { label: tr('preview.save'), value: 'save', kind: 'primary' }] });
@@ -188,11 +223,11 @@
     async close() {
       if (!(await leave())) return false;
       setFull(false); find.close();
-      isOpen = false; el.hidden = true; token++; file = null; doc = null; latest = null;
+      isOpen = false; el.hidden = true; token++; file = null; doc = null; picture = null; latest = null;
       ui.body.replaceChildren();
       return true;
     },
-    focus() { (ui.body.querySelector('textarea, .markdown, video, iframe') ?? ui.save).focus(); },
+    focus() { (ui.body.querySelector('textarea, .markdown, canvas, video, iframe') ?? ui.save).focus(); },
   };
 
   // Läuft vor dem Tastaturkürzel-Handler in files.js (Skriptreihenfolge).
@@ -206,6 +241,12 @@
     const mod = api.platform === 'darwin' ? e.metaKey : e.ctrlKey;
     if (!mod) return;
     const key = e.key.toLowerCase();
+    // WebKit lässt den Fokus nach einem Knopfdruck auf body.
+    const inEditor = full || el.contains(e.target) || e.target === document.body;
+    if ((key === 'z' || key === 'y') && picture && !saving && inEditor) {
+      e.preventDefault();
+      if (key === 'y' || e.shiftKey) picture.redo(); else picture.undo();
+    }
     if (key === 's') { e.preventDefault(); save().then(() => update(latest)); }
     if (key === 'f' && !e.shiftKey && (full || el.contains(e.target))) { e.preventDefault(); find.open(); }
   });

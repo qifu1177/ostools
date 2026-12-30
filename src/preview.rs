@@ -1,13 +1,15 @@
-//! Vorschau: Textdateien lesen und speichern, Markdown in HTML wandeln.
+//! Vorschau: Textdateien und Bilder lesen und speichern, Markdown in HTML wandeln.
 use crate::msg;
 use pulldown_cmark::{html, CowStr, Event, Options, Parser, Tag};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
 /// Größere Dateien würden den Editor im Fenster ausbremsen.
 pub const MAX_TEXT: u64 = 2 * 1024 * 1024;
+/// Grenze für bearbeitbare Bilder.
+pub const MAX_IMAGE: u64 = 50 * 1024 * 1024;
 
 #[derive(Debug, Serialize)]
 pub struct Text {
@@ -48,6 +50,96 @@ pub fn read_text(path: &str) -> Result<Text, String> {
 /// Speichert in eine vorhandene Datei. `expected` ist der Änderungszeitpunkt beim Lesen;
 /// weicht er ab, wird nichts überschrieben. None überschreibt ohne Prüfung.
 pub fn write_text(path: &str, text: &str, crlf: bool, expected: Option<f64>) -> Result<Saved, String> {
+    let body = if crlf { text.replace('\n', "\r\n") } else { text.to_owned() };
+    replace(path, body.as_bytes(), expected)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Format {
+    Png,
+    Jpeg,
+}
+
+fn format_of_name(path: &Path) -> Option<Format> {
+    match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "png" => Some(Format::Png),
+        "jpg" | "jpeg" => Some(Format::Jpeg),
+        _ => None,
+    }
+}
+
+fn format_of_content(bytes: &[u8]) -> Option<Format> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some(Format::Png)
+    } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        Some(Format::Jpeg)
+    } else {
+        None
+    }
+}
+
+/// Ein animiertes PNG kündigt sich mit einem acTL-Block vor den Bilddaten an.
+fn animated_png(bytes: &[u8]) -> bool {
+    let mut at = 8;
+    while let Some(head) = bytes.get(at..at + 8) {
+        match &head[4..] {
+            b"acTL" => return true,
+            b"IDAT" => return false,
+            _ => at += 12 + u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize,
+        }
+    }
+    false
+}
+
+/// Liefert den Änderungszeitpunkt (f64, Little Endian) und dahinter den Dateiinhalt.
+pub fn read_image(path: &str) -> Result<Vec<u8>, String> {
+    let fail = |e: std::io::Error| msg("err.read_file", &[&e.to_string()]);
+    // Wie beim Speichern zählt die Endung der Zieldatei.
+    let real = fs::canonicalize(path).map_err(fail)?;
+    let meta = fs::metadata(&real).map_err(fail)?;
+    let format = format_of_name(&real);
+    if !meta.is_file() || format.is_none() {
+        return Err(msg("err.not_image", &[]));
+    }
+    if meta.len() > MAX_IMAGE {
+        return Err(msg("err.image_too_big", &[]));
+    }
+    let bytes = fs::read(&real).map_err(fail)?;
+    if format_of_content(&bytes) != format || (format == Some(Format::Png) && animated_png(&bytes)) {
+        return Err(msg("err.not_image", &[]));
+    }
+    let mut out = mtime(&meta).to_le_bytes().to_vec();
+    out.extend_from_slice(&bytes);
+    Ok(out)
+}
+
+#[derive(Deserialize)]
+struct ImageTarget {
+    path: String,
+    expected: Option<f64>,
+}
+
+/// Aufbau: Länge der Angaben (u32, Little Endian), Angaben als JSON, Bilddaten.
+/// Gespeichert wird nur, wenn die Bilddaten zur Dateiendung passen.
+pub fn write_image(request: &[u8]) -> Result<Saved, String> {
+    let invalid = || msg("err.not_image", &[]);
+    let (len, rest) = request.split_first_chunk::<4>().ok_or_else(invalid)?;
+    let (head, bytes) = rest.split_at_checked(u32::from_le_bytes(*len) as usize).ok_or_else(invalid)?;
+    let target: ImageTarget = serde_json::from_slice(head).map_err(|_| invalid())?;
+    // Die Endung der Zieldatei zählt, nicht die einer Verknüpfung darauf.
+    let real = fs::canonicalize(&target.path).map_err(|e| msg("err.write_file", &[&e.to_string()]))?;
+    let format = format_of_name(&real);
+    if format.is_none() || format_of_content(bytes) != format {
+        return Err(invalid());
+    }
+    // Sonst ließe sich das Ergebnis nicht mehr öffnen.
+    if bytes.len() as u64 > MAX_IMAGE {
+        return Err(msg("err.image_too_big", &[]));
+    }
+    replace(&target.path, bytes, target.expected)
+}
+
+fn replace(path: &str, body: &[u8], expected: Option<f64>) -> Result<Saved, String> {
     let fail = |e: std::io::Error| msg("err.write_file", &[&e.to_string()]);
     // Verknüpfungen auflösen, damit die Zieldatei geändert und nicht die Verknüpfung ersetzt wird
     let target = fs::canonicalize(Path::new(path)).map_err(fail)?;
@@ -58,11 +150,10 @@ pub fn write_text(path: &str, text: &str, crlf: bool, expected: Option<f64>) -> 
     if expected.is_some_and(|t| (t - mtime(&meta)).abs() > 0.001) {
         return Err(msg("err.changed_on_disk", &[]));
     }
-    let body = if crlf { text.replace('\n', "\r\n") } else { text.to_owned() };
     let name = target.file_name().map(|n| n.to_string_lossy().chars().take(60).collect::<String>()).unwrap_or_default();
     let tmp = target.with_file_name(format!(".{name}.{}.teil", std::process::id()));
     // Erst kopieren (behält Rechte und Attribute), dann schreiben und ersetzen: Ein Fehler lässt das Original heil.
-    let written = fs::copy(&target, &tmp).and_then(|_| fs::write(&tmp, &body)).and_then(|()| fs::rename(&tmp, &target));
+    let written = fs::copy(&target, &tmp).and_then(|_| fs::write(&tmp, body)).and_then(|()| fs::rename(&tmp, &target));
     if let Err(e) = written {
         let _ = fs::remove_file(&tmp);
         return Err(fail(e));

@@ -225,6 +225,17 @@ async fn preview_write(path: String, text: String, crlf: bool, expected: Option<
     blocking(move || preview::write_text(&path, &text, crlf, expected)).await
 }
 #[tauri::command]
+async fn preview_read_image(path: String) -> Result<tauri::ipc::Response, String> {
+    blocking(move || preview::read_image(&path)).await.map(tauri::ipc::Response::new)
+}
+/// Die Bilddaten kommen roh statt als JSON-Liste, siehe preview::write_image.
+#[tauri::command]
+async fn preview_write_image(request: tauri::ipc::Request<'_>) -> Result<preview::Saved, String> {
+    let tauri::ipc::InvokeBody::Raw(body) = request.body() else { return Err(msg("err.not_image", &[])) };
+    let body = body.clone();
+    blocking(move || preview::write_image(&body)).await
+}
+#[tauri::command]
 async fn preview_markdown(text: String) -> Result<String, String> {
     blocking(move || Ok(preview::markdown(&text))).await
 }
@@ -521,6 +532,8 @@ fn main() {
             preview_allow,
             preview_read,
             preview_write,
+            preview_read_image,
+            preview_write_image,
             preview_markdown,
             term_open,
             term_write,

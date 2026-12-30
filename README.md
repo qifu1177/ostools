@@ -191,7 +191,11 @@ Ein kopiertes Passwort bleibt in der Zwischenablage, bis etwas anderes kopiert w
 ## Vorschau
 
 F3 oder der Knopf „Vorschau“ zeigt rechts die links ausgewählte Datei: Bild, Video, PDF, Markdown oder Text.
-Text und Markdown (UTF-8, bis 2 MB) lassen sich bearbeiten und speichern. Solange die Vorschau offen ist,
+Text und Markdown (UTF-8, bis 2 MB) lassen sich bearbeiten und speichern, ebenso PNG- und JPEG-Bilder (bis 50 MB
+und 64 Megapixel): drehen, spiegeln, zuschneiden, Größe ändern, Freihand, Pfeil, Rechteck und Text, mit Rückgängig
+(Strg/Cmd+Z) und Wiederholen (Strg/Cmd+Umschalt+Z oder Strg/Cmd+Y). Speichern überschreibt das Original und fragt nach, wenn die Datei inzwischen geändert wurde. Dabei
+gehen Aufnahmedaten (EXIF, etwa Datum und GPS), Farbprofil und 16-Bit-Farbtiefe verloren; JPEG wird neu komprimiert. Animierte PNG sowie andere
+Bildformate werden nur angezeigt. Solange die Vorschau offen ist,
 ist das Übertragen ins rechte Fenster gesperrt. Welche Bild- und Videoformate laufen, hängt vom Webview des
 Systems ab; unter Linux zeigt WebKitGTK keine PDFs an.
 
@@ -209,7 +213,7 @@ die Ansicht, nicht Esc.
 - `src/files.rs`: Ordner lesen, kopieren, verschieben
 - `src/archive.rs`: Ordner als Zip packen und entpacken
 - `ui/passwords.js`: Passwortverwaltung (Verschlüsselung in `src/secrets.rs`)
-- `src/preview.rs`: Text lesen und speichern, Markdown in HTML wandeln
+- `src/preview.rs`: Text und Bilder lesen und speichern, Markdown in HTML wandeln (Bildeditor: `ui/imageedit.js`)
 - `src/api.rs`: HTTP-Anfragen senden, Swagger/OpenAPI einlesen (Oberfläche: `ui/apitest.js`)
 - `src/term.rs`: Shell im Pseudoterminal (Oberfläche: `ui/terminal.js`)
 - `src/git.rs`: Git-Befehle aufrufen und auswerten (Oberfläche: `ui/git.js`)

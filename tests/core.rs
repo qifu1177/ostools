@@ -1626,3 +1626,53 @@ fn alte_zugangssperre_wird_zum_tresor() {
     assert!(secrets::unlock(&dir, "alt", key).err().unwrap().starts_with("err.vault"));
     assert!(secrets::set_password(&dir, "alt", "neu", key).is_err());
 }
+
+/// Anfrage an preview::write_image: Länge, Angaben als JSON, Bilddaten.
+fn bild_anfrage(path: &str, expected: Option<f64>, bytes: &[u8]) -> Vec<u8> {
+    let head = serde_json::json!({ "path": path, "expected": expected }).to_string();
+    [&(head.len() as u32).to_le_bytes()[..], head.as_bytes(), bytes].concat()
+}
+
+#[test]
+fn vorschau_liest_und_ueberschreibt_bilder() {
+    let t = Tmp::new();
+    let f = t.s("a/bild.JPG");
+    fs::write(&f, [0xff, 0xd8, 0xff, 1]).unwrap();
+    let read = preview::read_image(&f).unwrap();
+    let mtime = f64::from_le_bytes(read[..8].try_into().unwrap());
+    assert_eq!(&read[8..], &[0xff, 0xd8, 0xff, 1]);
+    let stale = preview::write_image(&bild_anfrage(&f, Some(mtime - 5000.0), &[0xff, 0xd8, 0xff, 2]));
+    assert_eq!(stale.unwrap_err(), "err.changed_on_disk");
+    let saved = preview::write_image(&bild_anfrage(&f, Some(mtime), &[0xff, 0xd8, 0xff, 2, 3])).unwrap();
+    assert_eq!((saved.size, fs::read(&f).unwrap()), (5, vec![0xff, 0xd8, 0xff, 2, 3]));
+    assert_eq!(fs::read_dir(t.p("a")).unwrap().count(), 1, "keine Zwischendatei übrig");
+}
+
+#[test]
+fn vorschau_lehnt_unpassende_bilder_ab() {
+    let t = Tmp::new();
+    let png = b"\x89PNG\r\n\x1a\n";
+    let animated = [&png[..], &[0, 0, 0, 0], b"acTL", &[0, 0, 0, 0]].concat();
+    fs::write(t.p("a/film.png"), animated).unwrap();
+    fs::write(t.p("a/falsch.png"), [0xff, 0xd8, 0xff]).unwrap();
+    fs::write(t.p("a/notiz.txt"), png).unwrap();
+    for name in ["a/film.png", "a/falsch.png", "a/notiz.txt"] {
+        assert_eq!(preview::read_image(&t.s(name)).unwrap_err(), "err.not_image", "{name}");
+    }
+    for (name, bytes) in [("a/notiz.txt", &png[..]), ("a/falsch.png", &b"text"[..])] {
+        let done = preview::write_image(&bild_anfrage(&t.s(name), None, bytes));
+        assert_eq!(done.unwrap_err(), "err.not_image", "{name}");
+    }
+    assert!(preview::write_image(&[9, 0, 0, 0]).is_err());
+    fs::write(t.p("a/klein.png"), png).unwrap();
+    let huge = [&png[..], &vec![0; preview::MAX_IMAGE as usize]].concat();
+    let done = preview::write_image(&bild_anfrage(&t.s("a/klein.png"), None, &huge));
+    assert_eq!(done.unwrap_err(), "err.image_too_big");
+    assert_eq!(fs::read(t.p("a/klein.png")).unwrap(), png);
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(t.p("a/notiz.txt"), t.p("b/link.png")).unwrap();
+        assert_eq!(preview::read_image(&t.s("b/link.png")).unwrap_err(), "err.not_image");
+    }
+    assert_eq!(fs::read(t.p("a/notiz.txt")).unwrap(), png);
+}

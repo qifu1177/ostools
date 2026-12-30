@@ -63,6 +63,19 @@
       read: (path) => call('preview_read', { path }),
       write: (path, text, crlf, expected) => call('preview_write', { path, text, crlf, expected }),
       markdown: (text) => call('preview_markdown', { text }),
+      // Bilder gehen roh über die Brücke: davor der Änderungszeitpunkt bzw. die Angaben zum Ziel.
+      readImage: async (path) => {
+        const data = await call('preview_read_image', { path });
+        return { mtime: new DataView(data).getFloat64(0, true), bytes: new Uint8Array(data, 8) };
+      },
+      writeImage: (path, bytes, expected) => {
+        const head = new TextEncoder().encode(JSON.stringify({ path, expected }));
+        const body = new Uint8Array(4 + head.length + bytes.length);
+        new DataView(body.buffer).setUint32(0, head.length, true);
+        body.set(head, 4);
+        body.set(bytes, 4 + head.length);
+        return call('preview_write_image', body);
+      },
     },
     // fn liefert false, wenn das Fenster offen bleiben soll
     onClose: (fn) => window.__TAURI__.window.getCurrentWindow().onCloseRequested(async (e) => { if (!(await fn())) e.preventDefault(); }),
