@@ -971,7 +971,7 @@ fn http_once(reply: &'static [u8]) -> (String, std::thread::JoinHandle<String>) 
 fn api_anfrage_und_fehlerstatus() {
     for method in ["POST", "GET", "DELETE"] {
         let (url, server) = http_once(b"HTTP/1.1 404 Not Found\r\nX-Test: ja\r\nContent-Length: 6\r\nConnection: close\r\n\r\nfehlt!");
-        let req = api::Request { method: method.into(), url: format!("{url}/a?b=1"), headers: vec![("X-Key".into(), "geheim".into())], body: "{\"n\":1}".into() };
+        let req = api::Request { method: method.into(), url: format!("{url}/a?b=1"), headers: vec![("X-Key".into(), "geheim".into())], body: "{\"n\":1}".into(), ..Default::default() };
         let res = api::send(&req).unwrap();
         assert_eq!((res.status, res.body.as_str(), res.size, res.binary), (404, "fehlt!", 6, false), "{method}");
         assert!(res.headers.contains(&("x-test".into(), "ja".into())));
@@ -980,6 +980,43 @@ fn api_anfrage_und_fehlerstatus() {
         assert!(got.to_ascii_lowercase().contains("x-key: geheim"), "{got}");
         assert!(got.ends_with("{\"n\":1}"), "{got}");
     }
+}
+
+#[test]
+fn api_rohdaten_ersetzen_den_body() {
+    let (url, server) = http_once(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+    let req = api::Request { method: "POST".into(), url, body: "alt".into(), raw: Some(b"a\0b".to_vec()), ..Default::default() };
+    api::send(&req).unwrap();
+    let got = server.join().unwrap();
+    assert!(got.ends_with("a\0b"), "{got:?}");
+    assert!(got.to_ascii_lowercase().contains("content-length: 3"), "{got:?}");
+}
+
+#[test]
+fn datei_upload_aus_beschreibung() {
+    let neu = api::parse_spec(
+        r##"{"openapi":"3.1.0","components":{"schemas":{"U":{"type":"object","required":["datei"],"properties":{
+                "datei":{"type":"string","format":"binary"},
+                "mehr":{"type":"array","items":{"type":"string","contentMediaType":"image/png","format":"binary"}},
+                "titel":{"type":"string","example":"Bild"}}}}},
+            "paths":{"/u":{"post":{"requestBody":{"content":{"multipart/form-data":{"schema":{"$ref":"#/components/schemas/U"}}}}}}}}"##,
+        "",
+    )
+    .unwrap();
+    let alt = api::parse_spec(
+        r#"{"swagger":"2.0","paths":{"/u":{"post":{"consumes":["multipart/form-data"],"parameters":[
+            {"in":"formData","name":"datei","type":"file","required":true},
+            {"in":"formData","name":"titel","type":"string","default":"Bild"}]}}}}"#,
+        "",
+    )
+    .unwrap();
+    let part = |on, key: &str, value: &str, file| api::Part { on, key: key.into(), value: value.into(), file };
+    for op in [&neu.operations[0], &alt.operations[0]] {
+        assert!(op.multipart && op.body.is_empty() && op.headers.is_empty());
+        assert!(op.form.contains(&part(true, "datei", "", true)), "{:?}", op.form);
+        assert!(op.form.contains(&part(false, "titel", "Bild", false)), "{:?}", op.form);
+    }
+    assert!(neu.operations[0].form.contains(&part(false, "mehr", "", true)));
 }
 
 #[test]

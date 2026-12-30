@@ -125,7 +125,11 @@ Jede Sammlung merkt sich ihre gewählte Umgebung. Fehlt ein Wert, wird nicht ges
 dem Titel der Beschreibung an: `{{baseUrl}}` ist mit der Serveradresse vorbelegt, Kopfzeilen zur Anmeldung verweisen auf
 Variablen wie `{{token}}`, deren Wert einzutragen ist. Bereits eingetragene Werte bleiben beim erneuten Import erhalten.
 
-Grenzen: kein Datei-Upload (`multipart/form-data`), kein OAuth-Ablauf, Verweise nur innerhalb
+Für Datei-Uploads steht der Body auf „Formular mit Dateien (multipart)“: Jede Zeile ist ein Textfeld oder eine oder
+mehrere Dateien, zusammen höchstens 20 MB. Der Import stellt das bei Upload-Operationen selbst ein. Gewählte Dateien
+werden nicht gespeichert und sind nach einem Neustart erneut zu wählen.
+
+Grenzen: kein OAuth-Ablauf, Verweise nur innerhalb
 der Datei. Antworten werden nach 2 MB gekürzt, Anfragen nach 30 Sekunden abgebrochen.
 Anfragen und Variablen samt eingetragener Tokens liegen unverschlüsselt in `zustand.json` im App-Datenordner.
 

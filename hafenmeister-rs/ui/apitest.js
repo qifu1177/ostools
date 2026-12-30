@@ -7,12 +7,14 @@
   const responses = new Map(); // je Anfrage: { busy } | { error } | Antwort; wird nicht gespeichert
   // chosen merkt sich je Sammlung die Umgebung, damit ein Token nicht an die falsche API geht.
   let state = { items: [], current: null, envs: [], chosen: {} };
+  const files = new WeakMap(); // je Formularzeile die gewählten Dateien; nach einem Neustart neu zu wählen
+  const MAX_UPLOAD = 20 * 1024 * 1024;
   let tab = 'params';
   let editing = false; // statt der Anfrage die Variablen zeigen
 
   const current = () => state.items.find((x) => x.id === state.current);
   const persist = () => { saved.api = state; save(); };
-  const blank = () => ({ id: crypto.randomUUID(), collection: '', group: '', name: '', method: 'GET', url: '', params: [], headers: [], body: '' });
+  const blank = () => ({ id: crypto.randomUUID(), collection: '', group: '', name: '', method: 'GET', url: '', params: [], headers: [], body: '', multipart: false, form: [] });
   const label = (x) => x.name || x.url || tr('api.untitled');
   const collectionOf = () => current()?.collection ?? '';
   const currentEnv = () => state.envs.find((e) => e.id === state.chosen[collectionOf()]);
@@ -114,6 +116,31 @@
     return input;
   }
 
+  function formRows(rows) {
+    return [
+      ...rows.map((row, i) => h('div', { class: 'api-pair api-form' },
+        h('input', { type: 'checkbox', checked: row.on, 'aria-label': tr('api.use'), onchange: (e) => { row.on = e.target.checked; persist(); } }),
+        pairField(row, 'key', 'api.key'),
+        h('select', { 'aria-label': tr('api.type'), onchange: (e) => { row.file = e.target.value === 'file'; row.value = ''; files.delete(row); persist(); renderEditor(); } },
+          [['text', 'api.text'], ['file', 'api.file']].map(([value, key]) => h('option', { value, selected: (value === 'file') === Boolean(row.file) }, tr(key)))),
+        row.file ? filePicker(row) : pairField(row, 'value', 'api.value'),
+        iconBtn('close', 'api.removeRow', () => { rows.splice(i, 1); persist(); renderEditor(); }, 'ib'))),
+      h('button', { type: 'button', onclick: () => { rows.push({ on: true, key: '', value: '', file: false }); persist(); renderEditor(); } }, tr('api.addRow')),
+    ];
+  }
+  function filePicker(row) {
+    const picker = h('input', { type: 'file', multiple: true, hidden: true, onchange: (e) => {
+      const chosen = [...e.target.files];
+      if (!chosen.length) return;
+      files.set(row, chosen);
+      row.value = chosen.map((f) => f.name).join(', ');
+      row.on = true;
+      persist(); renderEditor();
+    } });
+    const text = !row.value ? tr('api.chooseFile') : files.has(row) ? row.value : tr('api.chooseAgain', row.value);
+    return h('span', { class: 'api-file' }, h('button', { type: 'button', title: text, onclick: () => picker.click() }, text), picker);
+  }
+
   function renderVariables(env) {
     const named = (obj, key, hint) => field(obj, key, { placeholder: tr(hint), 'aria-label': tr(hint), ...(obj === env && { class: 'api-name', oninput: (e) => { env.name = e.target.value; persist(); renderEnvs(); } }) });
     main.replaceChildren(
@@ -133,10 +160,17 @@
     if (!item) { main.replaceChildren(h('p', { class: 'empty' }, tr('api.intro'))); return; }
     const method = h('select', { 'aria-label': tr('api.method'), onchange: (e) => { item.method = e.target.value; persist(); renderList(); } },
       METHODS.map((m) => h('option', { value: m, selected: m === item.method }, m)));
-    let area = null;
-    if (tab === 'body') {
-      area = h('textarea', { spellcheck: 'false', 'aria-label': tr('api.body'), oninput: (e) => { item.body = e.target.value; persist(); } });
-      area.value = item.body;
+    let content;
+    if (tab !== 'body') content = pairs(item[tab]);
+    else {
+      const kind = h('select', { class: 'api-kind', 'aria-label': tr('api.bodyKind'), onchange: (e) => { item.multipart = e.target.value === 'form'; persist(); renderEditor(); } },
+        [['text', 'api.text'], ['form', 'api.form']].map(([value, key]) => h('option', { value, selected: (value === 'form') === Boolean(item.multipart) }, tr(key))));
+      if (item.multipart) content = [kind, ...formRows(item.form ??= [])];
+      else {
+        const area = h('textarea', { spellcheck: 'false', 'aria-label': tr('api.body'), oninput: (e) => { item.body = e.target.value; persist(); } });
+        area.value = item.body;
+        content = [kind, area];
+      }
     }
     main.replaceChildren(
       h('div', { class: 'api-bar' },
@@ -148,7 +182,7 @@
       h('div', { class: 'api-bar segment' }, [['params', 'api.params'], ['headers', 'api.headers'], ['body', 'api.body']].map(([id, key]) => h('button', {
         type: 'button', 'aria-pressed': String(tab === id), onclick: () => { tab = id; renderEditor(); },
       }, tr(key)))),
-      h('div', { class: 'api-editor' }, area ?? pairs(item[tab])),
+      h('div', { class: 'api-editor' }, content),
       output);
     renderResponse();
   }
@@ -191,16 +225,41 @@
     let url = fill(item.url.trim());
     const query = item.params.filter((p) => p.on && p.key).map((p) => `${encodeURIComponent(fill(p.key))}=${encodeURIComponent(fill(p.value))}`).join('&');
     const headers = item.headers.filter((p) => p.on && p.key.trim()).map((p) => [fill(p.key), fill(p.value)]);
-    const body = fill(item.body);
+    const body = item.multipart ? '' : fill(item.body);
+    const parts = [];
+    let unchosen = null;
+    let uploadSize = 0;
+    for (const row of item.multipart ? item.form ?? [] : []) {
+      if (!row.on || !row.key.trim()) continue;
+      const key = fill(row.key);
+      if (!row.file) parts.push([key, fill(row.value)]);
+      else if (!files.has(row)) unchosen ??= key;
+      else for (const f of files.get(row)) { parts.push([key, f]); uploadSize += f.size; }
+    }
     if (missing) { toast(tr('api.noValue', missing)); return; }
     const open = url.match(/\{[^{}/]*\}/);
     if (open) { toast(tr('api.fillPath', open[0])); return; }
+    if (unchosen) { toast(tr('api.noFile', unchosen)); return; }
+    if (uploadSize > MAX_UPLOAD) { toast(tr('api.filesBig')); return; }
     if (query) url += (url.includes('?') ? '&' : '?') + query;
     const req = { method: item.method, url, body, headers };
     responses.set(item.id, { busy: true });
     renderResponse();
-    try { responses.set(item.id, await api.http.send(req)); } catch (e) { responses.set(item.id, { error: e.message }); }
+    try {
+      if (item.multipart) await attach(req, parts);
+      responses.set(item.id, await api.http.send(req));
+    } catch (e) { responses.set(item.id, { error: e.message }); }
     if (state.current === item.id) renderResponse();
+  }
+
+  // Der Webview baut das multipart/form-data samt Grenze selbst.
+  async function attach(req, parts) {
+    const form = new FormData();
+    for (const [key, value] of parts) form.append(key, value);
+    const packed = new Response(form);
+    req.raw = Array.from(new Uint8Array(await packed.arrayBuffer()));
+    req.headers = req.headers.filter(([k]) => k.trim().toLowerCase() !== 'content-type');
+    req.headers.push(['Content-Type', packed.headers.get('content-type')]);
   }
 
   async function importSpec() {

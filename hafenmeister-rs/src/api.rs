@@ -21,6 +21,9 @@ pub struct Request {
     pub headers: Vec<(String, String)>,
     #[serde(default)]
     pub body: String,
+    /// Ersetzt `body`, etwa ein fertiges multipart/form-data mit Dateien.
+    #[serde(default)]
+    pub raw: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -65,10 +68,11 @@ fn fetch(req: &Request, limit: u64) -> Result<Raw, String> {
         builder = builder.header(name.trim(), value.trim());
     }
     // POST, PUT und PATCH brauchen auch leer eine Länge, sonst schickt ureq sie in Stücken (chunked).
-    let response = if req.body.is_empty() && !["POST", "PUT", "PATCH"].contains(&req.method.as_str()) {
+    let body = req.raw.as_deref().unwrap_or(req.body.as_bytes());
+    let response = if body.is_empty() && !["POST", "PUT", "PATCH"].contains(&req.method.as_str()) {
         agent.run(builder.body(()).map_err(|e| fail(&e))?)
     } else {
-        agent.run(builder.body(req.body.as_str()).map_err(|e| fail(&e))?)
+        agent.run(builder.body(body).map_err(|e| fail(&e))?)
     };
     let mut response = response.map_err(|e| fail(&e))?;
     let status = response.status();
@@ -105,6 +109,16 @@ pub struct Field {
     pub value: String,
 }
 
+/// Zeile eines multipart/form-data-Formulars.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Part {
+    pub on: bool,
+    pub key: String,
+    /// Bei Dateien leer; die Datei wählt man in der Oberfläche.
+    pub value: String,
+    pub file: bool,
+}
+
 #[derive(Debug, Serialize)]
 pub struct Operation {
     pub name: String,
@@ -115,6 +129,9 @@ pub struct Operation {
     pub params: Vec<Field>,
     pub headers: Vec<Field>,
     pub body: String,
+    /// Dann wird `form` statt `body` gesendet.
+    pub multipart: bool,
+    pub form: Vec<Part>,
 }
 
 #[derive(Debug, Serialize)]
@@ -236,6 +253,33 @@ fn pretty(value: &Value) -> String {
     value.as_str().map_or_else(|| serde_json::to_string_pretty(value).unwrap_or_default(), str::to_owned)
 }
 
+fn is_file(root: &Value, schema: &Value) -> bool {
+    let schema = resolve(root, schema);
+    // Swagger 2.0 kennt type: file, OpenAPI 3.0 format: binary, 3.1 contentMediaType.
+    schema["type"] == "file"
+        || schema["format"] == "binary"
+        || (schema["contentMediaType"].is_string() && schema["contentEncoding"].is_null())
+        || schema.get("items").is_some_and(|i| resolve(root, i)["format"] == "binary")
+}
+
+/// Felder eines multipart-Schemas, auch aus den Teilen eines allOf.
+fn parts(root: &Value, schema: &Value) -> Vec<Part> {
+    let schema = resolve(root, schema);
+    let mut out = Vec::new();
+    for s in std::iter::once(schema).chain(schema["allOf"].as_array().into_iter().flatten().map(|s| resolve(root, s))) {
+        for (key, p) in s["properties"].as_object().into_iter().flatten() {
+            if resolve(root, p)["readOnly"] == true {
+                continue;
+            }
+            let on = s["required"].as_array().is_some_and(|r| r.iter().any(|n| n == key.as_str()));
+            let file = is_file(root, p);
+            let value = if file { String::new() } else { text(&sample(root, p, 0, &mut 500)) };
+            out.push(Part { on, key: key.clone(), value, file });
+        }
+    }
+    out
+}
+
 fn encode_form(fields: &[(String, String)]) -> String {
     let enc = |s: &str| -> String {
         s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
@@ -297,7 +341,9 @@ fn operation(doc: &Value, path: &str, method: &str, item: &Value, op: &Value) ->
     let mut headers = auth_headers(doc, op);
     let mut body = String::new();
     let mut content_type = None;
-    let mut form = Vec::new();
+    let mut fields: Vec<Part> = Vec::new();
+    let consumes = op.get("consumes").unwrap_or(&doc["consumes"]);
+    let mut multipart = false;
 
     // Angaben an der Operation ersetzen gleichnamige am Pfad.
     let mut list: Vec<&Value> = Vec::new();
@@ -324,12 +370,18 @@ fn operation(doc: &Value, path: &str, method: &str, item: &Value, op: &Value) ->
                 body = pretty(&example(doc, p));
                 content_type = Some("application/json".to_owned());
             }
-            Some("formData") if p["type"] != "file" => form.push((key, value())),
+            Some("formData") => {
+                let file = p["type"] == "file";
+                fields.push(Part { on: required, value: if file { String::new() } else { value() }, key, file });
+            }
             _ => {}
         }
     }
-    if !form.is_empty() {
-        body = encode_form(&form);
+    if fields.iter().any(|f| f.file) || (!fields.is_empty() && consumes.as_array().is_some_and(|c| c.iter().any(|t| t == "multipart/form-data"))) {
+        multipart = true;
+    } else if !fields.is_empty() {
+        let pairs: Vec<_> = fields.drain(..).map(|f| (f.key, f.value)).collect();
+        body = encode_form(&pairs);
         content_type = Some("application/x-www-form-urlencoded".into());
     }
 
@@ -337,7 +389,10 @@ fn operation(doc: &Value, path: &str, method: &str, item: &Value, op: &Value) ->
         let chosen = content.iter().find(|(t, _)| t.contains("json")).or_else(|| content.iter().next());
         if let Some((kind, media)) = chosen {
             let value = example(doc, media);
-            if kind.contains("x-www-form-urlencoded") {
+            if kind.starts_with("multipart/form-data") {
+                multipart = true;
+                fields = parts(doc, &media["schema"]);
+            } else if kind.contains("x-www-form-urlencoded") {
                 let fields: Vec<_> = value.as_object().into_iter().flatten().map(|(k, v)| (k.clone(), text(v))).collect();
                 body = encode_form(&fields);
                 content_type = Some(kind.clone());
@@ -360,6 +415,8 @@ fn operation(doc: &Value, path: &str, method: &str, item: &Value, op: &Value) ->
         params,
         headers,
         body,
+        multipart,
+        form: fields,
     }
 }
 

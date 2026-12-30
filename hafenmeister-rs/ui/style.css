@@ -78,6 +78,10 @@ button > svg { display: block; width: 16px; height: 16px; margin: 0 auto; fill: 
 .api-copy { margin-left: auto; }
 .api-var { grid-template-columns: minmax(0,1fr) minmax(0,2fr) auto; }
 .api-editor.api-vars { flex: 1; }
+.api-form { grid-template-columns: auto minmax(0,1fr) auto minmax(0,2fr) auto; }
+.api-kind { align-self: flex-start; }
+.api-file { display: flex; min-width: 0; }
+.api-file button { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .api-hint { margin: 0; padding: 8px 10px 0; color: var(--ink-2); }
 .api-ok { color: var(--add); }
 .api-error { color: var(--del); }
