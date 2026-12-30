@@ -6,7 +6,7 @@
   const el = $('#view-api');
   const responses = new Map(); // je Anfrage: { busy } | { error } | Antwort; wird nicht gespeichert
   // chosen merkt sich je Sammlung die Umgebung, damit ein Token nicht an die falsche API geht.
-  let state = { items: [], current: null, envs: [], chosen: {} };
+  let state = { items: [], current: null, envs: [], chosen: {}, closed: [] };
   const files = new WeakMap(); // je Formularzeile die gewählten Dateien; nach einem Neustart neu zu wählen
   const MAX_UPLOAD = 20 * 1024 * 1024;
   let tab = 'params';
@@ -43,8 +43,25 @@
   el.append(h('aside', { class: 'api-side' }, h('div', { class: 'api-bar' }, search, newButton, importButton),
     h('div', { class: 'api-bar' }, envSelect, editButton, envButton), list), grip, main);
 
+  // Zugeklappte Ordner des Baums merkt sich state.closed.
+  const nodeKey = (...path) => JSON.stringify(path);
+  function reveal(item) {
+    state.closed = state.closed.filter((k) => k !== nodeKey(item.collection) && k !== nodeKey(item.collection, item.group));
+  }
+  function toggle(key) {
+    if (search.value.trim()) return; // die Suche zeigt alles offen, damit kein Treffer verborgen bleibt
+    state.closed = state.closed.includes(key) ? state.closed.filter((k) => k !== key) : [...state.closed, key];
+    persist(); renderList();
+    $$('.api-folder', list).find((b) => b.dataset.key === key)?.focus();
+  }
+  function folder(key, name, open) {
+    return h('button', { type: 'button', class: 'api-folder', 'data-key': key, 'aria-expanded': String(open), title: name, onclick: () => toggle(key) },
+      svg(ICONS.fwd), h('span', {}, name));
+  }
+
   function add(item) {
     state.items.push(item);
+    reveal(item);
     select(item.id);
   }
   function select(id) {
@@ -87,17 +104,26 @@
     const q = search.value.trim().toLowerCase();
     const shown = state.items.filter((x) => !q || [x.name, x.url, x.method, x.group, x.collection].some((s) => s.toLowerCase().includes(q)));
     const kids = [];
+    const isOpen = (key) => Boolean(q) || !state.closed.includes(key);
+    const entry = (x) => h('button', {
+      type: 'button', class: 'api-item', 'aria-current': x.id === state.current && 'true', title: `${x.method} ${x.url}`, onclick: () => select(x.id),
+    }, h('span', { class: `api-method ${x.method}` }, x.method), h('span', {}, label(x)));
     for (const collection of new Set(shown.map((x) => x.collection))) {
       const mine = shown.filter((x) => x.collection === collection);
       const title = collection || tr('api.own');
-      kids.push(h('div', { class: 'api-collection' }, h('strong', {}, title),
+      const key = nodeKey(collection);
+      kids.push(h('div', { class: 'api-collection' }, folder(key, title, isOpen(key)),
         iconBtn('trash', 'api.deleteCollection', () => remove(state.items.filter((x) => x.collection === collection), tr('api.deleteCollectionAsk', title)))));
+      if (!isOpen(key)) continue;
+      const branch = [];
       for (const group of new Set(mine.map((x) => x.group))) {
-        if (group) kids.push(h('div', { class: 'api-group' }, group));
-        kids.push(...mine.filter((x) => x.group === group).map((x) => h('button', {
-          type: 'button', class: 'api-item', 'aria-current': x.id === state.current && 'true', title: `${x.method} ${x.url}`, onclick: () => select(x.id),
-        }, h('span', { class: `api-method ${x.method}` }, x.method), h('span', {}, label(x)))));
+        const entries = mine.filter((x) => x.group === group);
+        if (!group) { branch.push(...entries.map(entry)); continue; }
+        const sub = nodeKey(collection, group);
+        branch.push(folder(sub, group, isOpen(sub)));
+        if (isOpen(sub)) branch.push(h('div', { class: 'api-branch' }, entries.map(entry)));
       }
+      kids.push(h('div', { class: 'api-branch' }, branch));
     }
     if (!kids.length) kids.push(h('p', { class: 'empty' }, tr(state.items.length ? 'api.noMatch' : 'api.empty')));
     list.replaceChildren(...kids);
@@ -295,15 +321,17 @@
     if (old.length && await ask({ title: tr('api.replaceAsk', collection), body: tr('api.replaceBody'), buttons: [{ label: tr('files.replace'), value: 'ok', kind: 'danger' }] }) !== 'ok') return;
     const items = spec.operations.map((op) => ({ ...op, id: crypto.randomUUID(), collection }));
     state.items = state.items.filter((x) => x.collection !== collection).concat(items);
-    // Eingetragene Werte wie das Token bleiben beim erneuten Import erhalten.
+    // Eingetragene Werte wie das Token bleiben beim erneuten Import erhalten. Nur baseUrl folgt einem neuen Link,
+    // aber bloß in der Umgebung der Sammlung: andere wie „Staging“ hat man selbst eingerichtet.
     const env = state.envs.find((e) => e.id === state.chosen[collection]) ?? state.envs.find((e) => e.name === collection) ?? addEnv(collection);
     for (const [key, value] of spec.variables) {
       const row = env.vars.find((v) => v.key === key);
       if (!row) env.vars.push({ key, value });
-      else if (!row.value) row.value = value;
+      else if (!row.value || (key === 'baseUrl' && env.name === collection && /^https?:/i.test(source))) { row.value = value; delete row.sealed; }
     }
     state.chosen[collection] = env.id;
     search.value = '';
+    reveal(items[0]);
     select(items[0].id);
     toast(tr('api.imported', items.length));
   }
@@ -317,7 +345,7 @@
   }
 
   window.initApi = (stored) => {
-    if (Array.isArray(stored?.items)) state = { items: stored.items, current: stored.current, envs: stored.envs ?? [], chosen: stored.chosen ?? {}, side: stored.side };
+    if (Array.isArray(stored?.items)) state = { items: stored.items, current: stored.current, envs: stored.envs ?? [], chosen: stored.chosen ?? {}, closed: stored.closed ?? [], side: stored.side };
     saved.api = state;
     applySide();
     render();

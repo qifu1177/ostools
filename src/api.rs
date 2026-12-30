@@ -195,7 +195,7 @@ fn import_page(asked: &str, page: &str, html: &str) -> Result<Spec, String> {
         Some(&rest[..values.byte_offset()])
     });
     if let Some(doc) = embedded {
-        return parse_spec(doc, page);
+        return parse_spec(doc, page).map(|spec| on_host_of(spec, page));
     }
     // springdoc nennt eine Konfiguration; die Adresse daneben ist dann nur die Vorgabe von Swagger UI.
     let configured = strings(&text, "configUrl")
@@ -205,7 +205,17 @@ fn import_page(asked: &str, page: &str, html: &str) -> Result<Spec, String> {
         .and_then(|(_, config)| spec_link(&config, primary.as_deref()));
     let link = configured.or_else(|| spec_link(&text, primary.as_deref())).ok_or_else(not_found)?;
     let (url, content) = download(base.join(&link).map_err(|_| not_found())?.as_str())?;
-    parse_spec(&content, &url)
+    let spec = parse_spec(&content, &url)?;
+    // Eine Beschreibung von einem anderen Server gehört nicht zum Server der Seite.
+    Ok(if origin(&url) == origin(page) { on_host_of(spec, page) } else { spec })
+}
+
+/// Die API läuft dort, wo ihre Swagger-UI-Seite liegt; aus der Beschreibung gilt nur der Pfad.
+fn on_host_of(mut spec: Spec, page: &str) -> Spec {
+    if let Some((_, url)) = spec.variables.iter_mut().find(|(name, _)| name == "baseUrl") {
+        *url = format!("{}{}", origin(page), &url[origin(url).len()..]);
+    }
+    spec
 }
 
 /// Nur die Skripte, die Swagger UI einrichten; das große Bundle bleibt außen vor.

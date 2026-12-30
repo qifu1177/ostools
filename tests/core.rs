@@ -1482,6 +1482,25 @@ fn swagger_ui_mit_eingebetteter_beschreibung() {
 }
 
 #[test]
+fn swagger_ui_nimmt_die_adresse_des_links_als_base_url() {
+    // Hinter einem Proxy nennt die Beschreibung oft einen internen Namen; der Pfad bleibt.
+    let url = http_site(&[
+        ("/swagger-ui/", r#"<html><script src="./swagger-initializer.js"></script></html>"#),
+        ("/swagger-ui/swagger-initializer.js", r#"SwaggerUIBundle({ url: "/v3/api-docs" });"#),
+        ("/v3/api-docs", r#"{"openapi":"3.0.1","info":{"title":"P"},"servers":[{"url":"http://intern:9000/api"}],"paths":{"/a":{"get":{}}}}"#),
+    ]);
+    assert_eq!(imported(&format!("{url}/swagger-ui/")).1, format!("{url}/api"));
+}
+
+#[test]
+fn swagger_ui_mit_fremder_beschreibung_behaelt_deren_server() {
+    let api_host = http_site(&[("/spec.json", r#"{"openapi":"3.0.1","info":{"title":"E"},"servers":[{"url":"/v2"}],"paths":{"/a":{"get":{}}}}"#)]);
+    let page: &'static str = format!("<script>SwaggerUIBundle({{ url: '{api_host}/spec.json' }})</script>").leak();
+    let url = http_site(vec![("/docs", page)].leak());
+    assert_eq!(imported(&format!("{url}/docs")).1, format!("{api_host}/v2"));
+}
+
+#[test]
 fn seite_ohne_beschreibung() {
     let url = http_site(&[("/", "<html><body>Hallo</body></html>")]);
     assert!(api::import(&url).unwrap_err().starts_with("err.api_spec"));

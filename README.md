@@ -140,6 +140,10 @@ Umgebungen halten Variablen: `{{name}}` in URL, Parametern, Headern und Body wir
 Jede Sammlung merkt sich ihre gewählte Umgebung. Fehlt ein Wert, wird nicht gesendet. Der Import legt eine Umgebung mit
 dem Titel der Beschreibung an: `{{baseUrl}}` ist mit der Serveradresse vorbelegt, Kopfzeilen zur Anmeldung verweisen auf
 Variablen wie `{{token}}`, deren Wert einzutragen ist. Bereits eingetragene Werte bleiben beim erneuten Import erhalten.
+Beim Import über die Swagger-UI-Seite stammen Schema, Host und Port von `{{baseUrl}}` aus dem Link, der Pfad aus der
+Beschreibung (`http://localhost:8080/swagger-ui/` ergibt `http://localhost:8080`); liegt die Beschreibung auf einem
+anderen Server, gilt deren Angabe. Ein erneuter Import über einen Link aktualisiert `{{baseUrl}}` in der Umgebung, die
+den Titel der Beschreibung trägt; andere Umgebungen bleiben unverändert.
 
 Für Datei-Uploads steht der Body auf „Formular mit Dateien (multipart)“: Jede Zeile ist ein Textfeld oder eine oder
 mehrere Dateien, zusammen höchstens 20 MB. Der Import stellt das bei Upload-Operationen selbst ein. Gewählte Dateien

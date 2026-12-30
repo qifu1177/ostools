@@ -60,10 +60,14 @@ button > svg { display: block; width: 16px; height: 16px; margin: 0 auto; fill: 
 .api-side input, .api-side select, .api-name, .api-url { flex: 1; min-width: 0; }
 .api-list { flex: 1; min-height: 0; overflow: auto; }
 .api-collection { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 6px 4px 10px; background: var(--shoal); }
-.api-collection strong, .api-item span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.api-group { padding: 6px 10px 2px; color: var(--ink-2); font-weight: 650; }
+.api-folder span, .api-item span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.api-folder { display: flex; flex: none; align-items: center; gap: 4px; min-width: 0; height: 28px; padding: 0 6px; border: 0; border-radius: 0; background: none; font-weight: 650; text-align: left; }
+.api-folder > svg { flex: none; width: 12px; height: 12px; margin: 0; }
+.api-folder[aria-expanded=true] > svg { transform: rotate(90deg); }
+.api-collection .api-folder { flex: 1; padding: 0; }
+.api-branch { display: flex; flex-direction: column; margin-left: 11px; border-left: 1px solid var(--coast); }
 .api-item { display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 10px; border: 0; border-radius: 0; background: none; text-align: left; }
-.api-item[aria-current] { background: var(--select); }
+.api-list .api-item[aria-current] { background: var(--select); }
 .api-method { flex: 0 0 54px; font-size: 11px; font-weight: 700; }
 .api-method.GET { color: var(--add); }
 .api-method.DELETE { color: var(--del); }
