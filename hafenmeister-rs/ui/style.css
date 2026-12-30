@@ -98,7 +98,7 @@ td.act button { height: 26px; color: var(--mark); }
 .empty { padding: 48px 18px; text-align: center; color: var(--ink-2); }
 
 /* Dateien */
-.panes { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(364px,var(--left,1fr)) 92px minmax(364px,var(--right,1fr)); }
+.panes { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(364px,var(--left,1fr)) 40px minmax(364px,var(--right,1fr)); }
 .pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
 .tabs { flex: none; display: flex; height: 36px; background: var(--shoal); padding-top: 4px; }
 .tablist { display: flex; min-width: 0; overflow: hidden; }
@@ -165,11 +165,11 @@ td.act button { height: 26px; color: var(--mark); }
 .list.grid .name svg { width: 40px; height: 40px; stroke-width: .6; }
 .list.grid .name span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; max-width: 100%; line-height: 1.25; overflow-wrap: anywhere; }
 .foot { flex: none; display: flex; justify-content: space-between; gap: 12px; padding: 5px 10px; border-top: 1px solid var(--coast); color: var(--ink-2); font-size: 12.5px; white-space: nowrap; overflow: hidden; }
-.transfer { background: var(--shoal); display: flex; flex-direction: column; justify-content: center; gap: 8px; padding: 0 4px; cursor: col-resize; touch-action: none; }
+.transfer { background: var(--shoal); display: flex; flex-direction: column; justify-content: center; gap: 6px; padding: 0 4px; cursor: col-resize; touch-action: none; }
 .transfer button { cursor: default; }
-.transfer button { height: 40px; padding: 0; display: grid; justify-items: center; align-content: center; }
-.transfer .glyph { width: 24px; height: 14px; }
-.transfer .arrow { width: 26px; height: 14px; transition: transform .18s; }
+.transfer button { height: 30px; padding: 0; display: grid; justify-items: center; align-content: center; }
+.transfer .glyph { width: 20px; height: 12px; }
+.transfer .arrow { width: 22px; height: 12px; transition: transform .18s; }
 .transfer.left .arrow { transform: scaleX(-1); }
 kbd { font: inherit; font-weight: 400; font-size: 12px; color: var(--ink-2); }
 
@@ -249,9 +249,13 @@ mark.find-hit.current { outline: 2px solid var(--mark); }
 .git-note { flex: none; margin: 0; padding: 4px 10px; background: var(--land); }
 .git-body { flex: 1; min-height: 0; display: flex; border-top: 1px solid var(--coast); }
 .git-body > .empty { flex: 1; overflow-wrap: anywhere; white-space: pre-wrap; }
-.git-side { flex: 0 0 140px; overflow: auto; padding: 2px 0; border-right: 1px solid var(--coast); background: var(--shallow); }
+.git-side { flex: 0 0 var(--side, 140px); max-width: 60%; overflow: auto; padding: 2px 0; border-right: 1px solid var(--coast); background: var(--shallow); }
 .git-side button { display: block; width: 100%; height: 24px; border: 0; border-radius: 0; background: none; text-align: left; overflow: hidden; text-overflow: ellipsis; }
 .git-side .git-section { padding: 0 6px; font-weight: 650; }
+.git-section-row { display: flex; align-items: center; }
+.git-section-row .git-section { flex: 1; min-width: 0; }
+.git-side .git-section-row .ib { flex: none; width: 26px; }
+.git-side-grip { flex: 0 0 5px; cursor: col-resize; background: var(--shoal); touch-action: none; }
 .git-side .git-ref { padding: 0 6px 0 18px; }
 .git-side .git-ref.current { font-weight: 700; background: var(--select); }
 .git-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
@@ -267,7 +271,7 @@ mark.find-hit.current { outline: 2px solid var(--mark); }
 .git-rev .date { flex: 0 0 106px; color: var(--ink-2); font-size: 12px; font-stretch: 90%; }
 .git-rev .id { flex: 0 0 62px; color: var(--ink-2); font: 11.5px ui-monospace, Menlo, Consolas, monospace; }
 @container (max-width: 700px) { .git-rev .id { display: none; } }
-@container (max-width: 520px) { .git-rev .author { display: none; } .git-side { flex-basis: 110px; } .git-rev .date { display: none; } }
+@container (max-width: 520px) { .git-rev .author { display: none; } .git-side { flex-basis: var(--side, 110px); } .git-rev .date { display: none; } }
 .git-rev.at-head .subject { font-weight: 700; }
 .git-rev.artificial .subject { font-style: italic; }
 .git-rev.hit { background: var(--land); box-shadow: inset 3px 0 var(--mark); }

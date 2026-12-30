@@ -502,8 +502,23 @@ fn git_zweige_stash_und_push() {
     let head = git::load(&dir).unwrap().head;
     git::act(&dir, &Action::Branch { name: "neu".into(), at: head }).unwrap();
     assert_eq!(git::load(&dir).unwrap().branch, "neu");
+    // Ein nicht zusammengeführter Zweig wird trotzdem gelöscht.
+    fs::write(tmp.p("a/f"), "nur neu\n").unwrap();
+    stage(&dir, &["f"]);
+    commit(&dir, "nur auf neu");
     git::act(&dir, &Action::Checkout { name: "main".into() }).unwrap();
-    git::act(&dir, &Action::DeleteBranch { name: "neu".into() }).unwrap();
+    git::act(&dir, &Action::DeleteBranch { names: vec!["neu".into()] }).unwrap();
+
+    // Mehrere auf einmal; der ausgecheckte bleibt und wird gemeldet, die übrigen verschwinden.
+    let at = git::load(&dir).unwrap().head;
+    for name in ["x", "y"] {
+        git::act(&dir, &Action::Branch { name: name.into(), at: at.clone() }).unwrap();
+    }
+    git::act(&dir, &Action::Checkout { name: "main".into() }).unwrap();
+    let names = vec!["x".into(), "main".into(), "y".into()];
+    assert!(git::act(&dir, &Action::DeleteBranch { names }).unwrap_err().starts_with("err.git"));
+    let left: Vec<_> = git::load(&dir).unwrap().refs.into_iter().filter(|r| r.kind == "head").map(|r| r.name).collect();
+    assert_eq!(left, ["main"]);
 
     fs::write(tmp.p("a/f"), "2\n").unwrap();
     fs::create_dir(tmp.p("a/neu")).unwrap();
@@ -537,7 +552,7 @@ fn git_lehnt_fremde_ordner_und_optionen_ab() {
     let dir = repo(&tmp);
     for action in [
         Action::Checkout { name: "--force".into() },
-        Action::DeleteBranch { name: "-D".into() },
+        Action::DeleteBranch { names: vec!["ok".into(), "-D".into()] },
         Action::Branch { name: "x".into(), at: "--orphan".into() },
         Action::StashDrop { name: "".into() },
     ] {

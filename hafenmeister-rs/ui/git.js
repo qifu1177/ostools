@@ -118,6 +118,18 @@
     const note = h('p', { class: 'git-note', role: 'status' });
     const opBar = h('div', { class: 'git-op', role: 'status' });
     const sideBox = h('div', { class: 'git-side' });
+    // Breite der Seitenleiste; gilt für alle Git-Tabs und wird mit dem Zustand gespeichert.
+    const sideGrip = h('div', { class: 'git-side-grip' });
+    const applySide = () => { if (saved.gitSide) el.style.setProperty('--side', `${saved.gitSide}px`); else el.style.removeProperty('--side'); };
+    sideGrip.addEventListener('pointerdown', (e) => { if (e.button === 0) sideGrip.setPointerCapture(e.pointerId); });
+    sideGrip.addEventListener('pointermove', (e) => {
+      if (!sideGrip.hasPointerCapture(e.pointerId)) return;
+      const all = sideGrip.parentNode.getBoundingClientRect();
+      saved.gitSide = Math.round(Math.max(80, Math.min(all.width * 0.6, e.clientX - all.left)));
+      applySide();
+    });
+    sideGrip.addEventListener('lostpointercapture', () => save());
+    sideGrip.addEventListener('dblclick', () => { saved.gitSide = null; applySide(); save(); });
     const empty = h('div', { class: 'empty' });
 
     // ---------- Verlauf ----------
@@ -283,7 +295,7 @@
       });
     }
 
-    const body = h('div', { class: 'git-body' }, sideBox, history, commitBox, fileBox, empty);
+    const body = h('div', { class: 'git-body' }, sideBox, sideGrip, history, commitBox, fileBox, empty);
     const el = h('div', { class: 'git' }, toolbar, opBar, note, body);
     el.addEventListener('keydown', (e) => {
       if (e.key === 'F5') { e.preventDefault(); e.stopPropagation(); reload(); }
@@ -312,6 +324,7 @@
       try { await api.git.act(repo.root, action); } catch (e) { ok = false; showError(tr('git.failed'), e); }
       await reload();
       busy = ''; drawToolbar(); drawOperation(); commitState(); drawLines();
+      if (repo) drawSide();
       return ok;
     }
 
@@ -334,8 +347,17 @@
       const name = await ask({ title: tr('git.newBranchAt', label), input: '', buttons: [{ label: tr('files.create'), value: 'ok', kind: 'primary' }] });
       if (name?.trim()) act({ op: 'branch', name: name.trim(), at });
     }
-    async function confirmed(title, label, action, kind = 'danger') {
-      if (await ask({ title, buttons: [{ label, value: 'ok', kind }] }) === 'ok') act(action);
+    async function confirmed(title, label, action, kind = 'danger', body = []) {
+      if (await ask({ title, body, buttons: [{ label, value: 'ok', kind }] }) === 'ok') act(action);
+    }
+    // Löscht auch nicht zusammengeführte Zweige; deshalb warnt der Dialog.
+    function deleteBranches(title, names, body = []) {
+      confirmed(title, tr('files.delete'), { op: 'delete_branch', names }, 'danger', [tr('git.deleteWarn'), ...body]);
+    }
+    const otherBranches = () => repo.refs.filter((r) => r.kind === 'head' && r.name !== repo.branch).map((r) => r.name);
+    function deleteAll() {
+      const names = otherBranches();
+      deleteBranches(tr('git.deleteAllAsk', names.length), names, [h('ul', {}, names.map((name) => h('li', {}, name)))]);
     }
     // Merge und Rebase des aktuellen Zweigs mit `name`, das auf den Commit `hash` zeigt.
     function integrateItems(name, label, hash) {
@@ -367,7 +389,7 @@
         { label: tr('git.checkout', ref.name), disabled: ref.kind === 'head' && ref.name === repo.branch, run: () => checkoutRef(ref) },
         { label: tr('git.newBranch'), run: () => newBranch(ref.hash, ref.name) },
         ...integrateItems(refName(ref), ref.name, ref.hash),
-        ...(ref.kind === 'head' ? [{ label: tr('git.deleteBranch'), disabled: ref.name === repo.branch, run: () => confirmed(tr('git.deleteAsk', ref.name), tr('files.delete'), { op: 'delete_branch', name: ref.name }) }] : []),
+        ...(ref.kind === 'head' ? [{ label: tr('git.deleteBranch'), disabled: ref.name === repo.branch, run: () => deleteBranches(tr('git.deleteAsk', ref.name), [ref.name]) }] : []),
         { label: tr('git.copyName'), run: () => api.copyText(ref.name) },
       ];
     }
@@ -430,10 +452,12 @@
     }
 
     function drawSide() {
-      const section = (id, items) => [
-        h('button', { class: 'git-section', 'aria-expanded': String(!closed.has(id)), onclick: () => { if (!closed.delete(id)) closed.add(id); drawSide(); } }, `${closed.has(id) ? '▸' : '▾'} ${tr(`git.${id}`)} (${items.length})`),
-        ...(closed.has(id) ? [] : items),
-      ];
+      const section = (id, items, tool) => {
+        const head = h('button', { class: 'git-section', 'aria-expanded': String(!closed.has(id)), onclick: () => { if (!closed.delete(id)) closed.add(id); drawSide(); } }, `${closed.has(id) ? '▸' : '▾'} ${tr(`git.${id}`)} (${items.length})`);
+        return [tool ? h('div', { class: 'git-section-row' }, head, tool) : head, ...(closed.has(id) ? [] : items)];
+      };
+      const clear = iconBtn('trash', 'git.deleteAll', deleteAll, 'ib');
+      clear.disabled = Boolean(busy) || !otherBranches().length;
       const item = (label, title, current, pick, run, menu) => h('button', {
         class: `git-ref${current ? ' current' : ''}`, title, onclick: pick, ondblclick: run,
         oncontextmenu: (e) => { e.preventDefault(); openMenu(e.clientX, e.clientY, menu()); },
@@ -441,7 +465,7 @@
       const refs = (kind) => repo.refs.filter((r) => r.kind === kind).map((r) => item(r.name, r.name, kind === 'head' && r.name === repo.branch, () => jump(r.hash), () => checkoutRef(r), () => refItems(r)));
       const scroll = sideBox.scrollTop;
       sideBox.replaceChildren(...[
-        ...section('branches', refs('head')), ...section('remotes', refs('remote')), ...section('tags', refs('tag')),
+        ...section('branches', refs('head'), clear), ...section('remotes', refs('remote')), ...section('tags', refs('tag')),
         ...section('stashes', repo.stashes.map((s) => item(s.subject, `${s.name}: ${s.subject}`, false,
           () => { committing = false; file = null; draw(); revs.clear(); showRevision(s.hash); }, () => act({ op: 'stash_apply', name: s.name }), () => [
             { label: tr('git.apply'), run: () => act({ op: 'stash_apply', name: s.name }) },
@@ -637,10 +661,12 @@
     function draw() {
       if (repo && file && !revisionsOf(file).length) file = null;
       translate(el);
+      applySide();
       drawToolbar();
       drawOperation();
       empty.hidden = Boolean(repo); empty.textContent = error ? tr(error) : tr('preview.loading');
       sideBox.hidden = !repo || !side || committing || Boolean(file); history.hidden = !repo || committing || Boolean(file);
+      sideGrip.hidden = sideBox.hidden;
       commitBox.hidden = !repo || !committing || Boolean(file); fileBox.hidden = !repo || !file;
       if (!repo) return;
       drawSide();
