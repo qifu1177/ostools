@@ -110,7 +110,7 @@ pub struct Operation {
     pub name: String,
     pub group: String,
     pub method: String,
-    /// Pfadparameter bleiben als {name} stehen.
+    /// Beginnt mit {{baseUrl}}; Pfadparameter bleiben als {name} stehen.
     pub url: String,
     pub params: Vec<Field>,
     pub headers: Vec<Field>,
@@ -121,6 +121,8 @@ pub struct Operation {
 pub struct Spec {
     pub title: String,
     pub operations: Vec<Operation>,
+    /// Variablen, die die Anfragen verwenden, mit ihren Ausgangswerten.
+    pub variables: Vec<(String, String)>,
 }
 
 /// `source` ist die Adresse der Beschreibung oder ihr Inhalt (JSON oder YAML).
@@ -268,7 +270,7 @@ fn base_url(doc: &Value, source: &str) -> String {
     url.trim_end_matches('/').to_owned()
 }
 
-/// Kopfzeilen für die Anmeldung. Sie sind abgeschaltet, bis ein Wert eingetragen ist.
+/// Kopfzeilen für die Anmeldung. Die Werte stehen in Variablen.
 fn auth_headers(doc: &Value, op: &Value) -> Vec<Field> {
     let schemes = doc.pointer("/components/securitySchemes").unwrap_or(&doc["securityDefinitions"]);
     let required = op.get("security").unwrap_or(&doc["security"]);
@@ -276,21 +278,21 @@ fn auth_headers(doc: &Value, op: &Value) -> Vec<Field> {
     for name in required.as_array().into_iter().flatten().filter_map(Value::as_object).flat_map(Map::keys) {
         let s = resolve(doc, &schemes[name]);
         let (key, value) = match s["type"].as_str() {
-            Some("apiKey") if s["in"] == "header" => (text(&s["name"]), ""),
-            Some("basic") => ("Authorization".into(), "Basic "),
-            Some("http") if s["scheme"].as_str().is_some_and(|x| x.eq_ignore_ascii_case("basic")) => ("Authorization".into(), "Basic "),
-            Some("http" | "oauth2" | "openIdConnect") => ("Authorization".into(), "Bearer "),
+            Some("apiKey") if s["in"] == "header" => (text(&s["name"]), format!("{{{{{name}}}}}")),
+            Some("basic") => ("Authorization".into(), "Basic {{basic}}".into()),
+            Some("http") if s["scheme"].as_str().is_some_and(|x| x.eq_ignore_ascii_case("basic")) => ("Authorization".into(), "Basic {{basic}}".into()),
+            Some("http" | "oauth2" | "openIdConnect") => ("Authorization".into(), "Bearer {{token}}".into()),
             _ => continue,
         };
         if !out.iter().any(|f| f.key == key) {
-            out.push(Field { on: false, key, value: value.into() });
+            out.push(Field { on: true, key, value });
         }
     }
     out
 }
 
-fn operation(doc: &Value, base: &str, path: &str, method: &str, item: &Value, op: &Value) -> Operation {
-    let mut url = format!("{base}{path}");
+fn operation(doc: &Value, path: &str, method: &str, item: &Value, op: &Value) -> Operation {
+    let mut url = format!("{{{{baseUrl}}}}{path}");
     let mut params = Vec::new();
     let mut headers = auth_headers(doc, op);
     let mut body = String::new();
@@ -369,18 +371,24 @@ pub fn parse_spec(content: &str, source: &str) -> Result<Spec, String> {
         .or_else(|| serde_norway::from_str(content).ok().map(yaml_to_json))
         .filter(|d| d["openapi"].is_string() || !d["swagger"].is_null())
         .ok_or_else(|| msg("err.api_spec", &[]))?;
-    let base = base_url(&doc, source);
     let mut operations = Vec::new();
     for (path, item) in doc["paths"].as_object().into_iter().flatten() {
         let item = resolve(&doc, item);
         for method in METHODS {
             if let Some(op) = item.get(method) {
-                operations.push(operation(&doc, &base, path, method, item, op));
+                operations.push(operation(&doc, path, method, item, op));
             }
         }
     }
     if operations.is_empty() {
         return Err(msg("err.api_spec_empty", &[]));
     }
-    Ok(Spec { title: text(&doc["info"]["title"]), operations })
+    let mut variables = vec![("baseUrl".to_owned(), base_url(&doc, source))];
+    for header in operations.iter().flat_map(|o| &o.headers) {
+        let Some(name) = header.value.split_once("{{").and_then(|(_, rest)| rest.strip_suffix("}}")) else { continue };
+        if !variables.iter().any(|(n, _)| n == name) {
+            variables.push((name.to_owned(), String::new()));
+        }
+    }
+    Ok(Spec { title: text(&doc["info"]["title"]), operations, variables })
 }

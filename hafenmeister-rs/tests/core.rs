@@ -1028,9 +1028,10 @@ paths:
     assert_eq!(spec.title, "Laden");
     let op = &spec.operations[0];
     assert_eq!((op.method.as_str(), op.name.as_str(), op.group.as_str()), ("PUT", "Knoten ändern", "Baum"));
-    assert_eq!(op.url, "https://laden.test:8443/v1/knoten/{id}");
+    assert_eq!(op.url, "{{baseUrl}}/knoten/{id}");
+    assert_eq!(spec.variables, [("baseUrl".to_owned(), "https://laden.test:8443/v1".to_owned()), ("key".to_owned(), String::new())]);
     assert_eq!(op.params, [api::Field { on: false, key: "trocken".into(), value: "false".into() }]);
-    assert_eq!(op.headers[0], api::Field { on: false, key: "X-Api-Key".into(), value: String::new() });
+    assert_eq!(op.headers[0], api::Field { on: true, key: "X-Api-Key".into(), value: "{{key}}".into() });
     assert_eq!(op.headers[1], api::Field { on: true, key: "Content-Type".into(), value: "application/json".into() });
     let body: serde_json::Value = serde_json::from_str(&op.body).unwrap();
     assert_eq!(body["name"], "Ast");
@@ -1049,9 +1050,25 @@ fn swagger_2_aus_url() {
     let spec = api::import(&format!("{url}/swagger.json")).unwrap();
     server.join().unwrap();
     let by = |name: &str| spec.operations.iter().find(|o| o.name == name).unwrap();
-    assert_eq!(by("neu").url, format!("{url}/api/p"));
+    assert_eq!(by("neu").url, "{{baseUrl}}/p");
+    assert_eq!(spec.variables, [("baseUrl".to_owned(), format!("{url}/api"))]);
     assert_eq!(serde_json::from_str::<serde_json::Value>(&by("neu").body).unwrap(), serde_json::json!({ "alter": 0 }));
     assert_eq!(by("/f").body, "q=a%20b%26c");
+}
+
+#[test]
+fn anmeldung_als_variable() {
+    let spec = api::parse_spec(
+        r#"{"openapi":"3.0.0","components":{"securitySchemes":{"b":{"type":"http","scheme":"bearer"}}},
+            "security":[{"b":[]}],"paths":{"/a":{"get":{}},"/c":{"get":{}},"/offen":{"get":{"security":[]}}}}"#,
+        "",
+    )
+    .unwrap();
+    let bearer = api::Field { on: true, key: "Authorization".into(), value: "Bearer {{token}}".into() };
+    assert_eq!(spec.operations[0].headers, [bearer]);
+    assert!(spec.operations[2].headers.is_empty());
+    let names: Vec<_> = spec.variables.iter().map(|v| v.0.as_str()).collect();
+    assert_eq!(names, ["baseUrl", "token"]);
 }
 
 #[test]

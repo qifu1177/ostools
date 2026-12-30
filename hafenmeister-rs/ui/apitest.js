@@ -5,21 +5,29 @@
   const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
   const el = $('#view-api');
   const responses = new Map(); // je Anfrage: { busy } | { error } | Antwort; wird nicht gespeichert
-  let state = { items: [], current: null };
+  // chosen merkt sich je Sammlung die Umgebung, damit ein Token nicht an die falsche API geht.
+  let state = { items: [], current: null, envs: [], chosen: {} };
   let tab = 'params';
+  let editing = false; // statt der Anfrage die Variablen zeigen
 
   const current = () => state.items.find((x) => x.id === state.current);
   const persist = () => { saved.api = state; save(); };
   const blank = () => ({ id: crypto.randomUUID(), collection: '', group: '', name: '', method: 'GET', url: '', params: [], headers: [], body: '' });
   const label = (x) => x.name || x.url || tr('api.untitled');
+  const collectionOf = () => current()?.collection ?? '';
+  const currentEnv = () => state.envs.find((e) => e.id === state.chosen[collectionOf()]);
 
   const search = h('input', { type: 'search', oninput: () => renderList() });
   const list = h('div', { class: 'api-list' });
   const newButton = iconBtn('newFile', 'api.new', () => add(blank()), 'ib');
   const importButton = iconBtn('down', 'api.import', () => importSpec(), 'ib');
+  const envSelect = h('select', { onchange: (e) => { state.chosen[collectionOf()] = e.target.value; persist(); renderEditor(); } });
+  const editButton = iconBtn('rename', 'api.editEnv', () => { editing = !editing; renderEditor(); }, 'ib');
+  const envButton = iconBtn('plus', 'api.newEnv', () => newEnv(), 'ib');
   const main = h('section', { class: 'api-main' });
   const output = h('div', { class: 'api-response' });
-  el.append(h('aside', { class: 'api-side' }, h('div', { class: 'api-bar' }, search, newButton, importButton), list), main);
+  el.append(h('aside', { class: 'api-side' }, h('div', { class: 'api-bar' }, search, newButton, importButton),
+    h('div', { class: 'api-bar' }, envSelect, editButton, envButton), list), main);
 
   function add(item) {
     state.items.push(item);
@@ -27,7 +35,32 @@
   }
   function select(id) {
     state.current = id;
+    editing = false;
     persist(); renderList(); renderEditor();
+  }
+  function addEnv(name) {
+    const env = { id: crypto.randomUUID(), name, vars: [] };
+    state.envs.push(env);
+    return env;
+  }
+  function newEnv() {
+    const env = addEnv(tr('api.env'));
+    env.vars = [{ key: 'baseUrl', value: '' }, { key: 'token', value: '' }];
+    state.chosen[collectionOf()] = env.id;
+    editing = true;
+    persist(); renderEditor();
+  }
+  async function removeEnv(env) {
+    if (await ask({ title: tr('api.deleteEnvAsk', env.name), buttons: [{ label: tr('files.delete'), value: 'ok', kind: 'danger' }] }) !== 'ok') return;
+    state.envs = state.envs.filter((e) => e !== env);
+    editing = false;
+    persist(); renderEditor();
+  }
+  function renderEnvs() {
+    const env = currentEnv();
+    envSelect.replaceChildren(h('option', { value: '' }, tr('api.noEnv')),
+      ...state.envs.map((e) => h('option', { value: e.id, selected: e === env }, e.name || tr('api.untitled'))));
+    editButton.disabled = !env;
   }
   async function remove(items, title) {
     if (await ask({ title, buttons: [{ label: tr('files.delete'), value: 'ok', kind: 'danger' }] }) !== 'ok') return;
@@ -57,7 +90,7 @@
   }
 
   function field(item, key, props) {
-    const input = h('input', { spellcheck: 'false', ...props, oninput: (e) => { item[key] = e.target.value; persist(); if (key !== 'value') renderList(); } });
+    const input = h('input', { spellcheck: 'false', oninput: (e) => { item[key] = e.target.value; persist(); if (key !== 'value') renderList(); }, ...props });
     input.value = item[key];
     return input;
   }
@@ -81,7 +114,21 @@
     return input;
   }
 
+  function renderVariables(env) {
+    const named = (obj, key, hint) => field(obj, key, { placeholder: tr(hint), 'aria-label': tr(hint), ...(obj === env && { class: 'api-name', oninput: (e) => { env.name = e.target.value; persist(); renderEnvs(); } }) });
+    main.replaceChildren(
+      h('div', { class: 'api-bar' }, named(env, 'name', 'api.envName'), iconBtn('trash', 'api.deleteEnv', () => removeEnv(env), 'ib')),
+      h('p', { class: 'api-hint' }, tr('api.envHint')),
+      h('div', { class: 'api-editor api-vars' },
+        ...env.vars.map((row, i) => h('div', { class: 'api-pair api-var' }, named(row, 'key', 'api.key'), named(row, 'value', 'api.value'),
+          iconBtn('close', 'api.removeRow', () => { env.vars.splice(i, 1); persist(); renderEditor(); }, 'ib'))),
+        h('button', { type: 'button', onclick: () => { env.vars.push({ key: '', value: '' }); persist(); renderEditor(); } }, tr('api.addRow'))));
+  }
+
   function renderEditor() {
+    renderEnvs();
+    const env = currentEnv();
+    if (editing && env) { renderVariables(env); return; }
     const item = current();
     if (!item) { main.replaceChildren(h('p', { class: 'empty' }, tr('api.intro'))); return; }
     const method = h('select', { 'aria-label': tr('api.method'), onchange: (e) => { item.method = e.target.value; persist(); renderList(); } },
@@ -134,12 +181,22 @@
 
   async function send(item) {
     if (responses.get(item.id)?.busy) return;
-    let url = item.url.trim();
+    const vars = new Map((currentEnv()?.vars ?? []).map((v) => [v.key.trim(), v.value]));
+    let missing = null;
+    const fill = (text) => text.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (all, name) => {
+      if (vars.get(name)) return vars.get(name);
+      missing ??= name;
+      return all;
+    });
+    let url = fill(item.url.trim());
+    const query = item.params.filter((p) => p.on && p.key).map((p) => `${encodeURIComponent(fill(p.key))}=${encodeURIComponent(fill(p.value))}`).join('&');
+    const headers = item.headers.filter((p) => p.on && p.key.trim()).map((p) => [fill(p.key), fill(p.value)]);
+    const body = fill(item.body);
+    if (missing) { toast(tr('api.noValue', missing)); return; }
     const open = url.match(/\{[^{}/]*\}/);
     if (open) { toast(tr('api.fillPath', open[0])); return; }
-    const query = item.params.filter((p) => p.on && p.key).map((p) => `${encodeURIComponent(p.key)}=${encodeURIComponent(p.value)}`).join('&');
     if (query) url += (url.includes('?') ? '&' : '?') + query;
-    const req = { method: item.method, url, body: item.body, headers: item.headers.filter((p) => p.on && p.key.trim()).map((p) => [p.key, p.value]) };
+    const req = { method: item.method, url, body, headers };
     responses.set(item.id, { busy: true });
     renderResponse();
     try { responses.set(item.id, await api.http.send(req)); } catch (e) { responses.set(item.id, { error: e.message }); }
@@ -164,6 +221,14 @@
     if (old.length && await ask({ title: tr('api.replaceAsk', collection), body: tr('api.replaceBody'), buttons: [{ label: tr('files.replace'), value: 'ok', kind: 'danger' }] }) !== 'ok') return;
     const items = spec.operations.map((op) => ({ ...op, id: crypto.randomUUID(), collection }));
     state.items = state.items.filter((x) => x.collection !== collection).concat(items);
+    // Eingetragene Werte wie das Token bleiben beim erneuten Import erhalten.
+    const env = state.envs.find((e) => e.id === state.chosen[collection]) ?? state.envs.find((e) => e.name === collection) ?? addEnv(collection);
+    for (const [key, value] of spec.variables) {
+      const row = env.vars.find((v) => v.key === key);
+      if (!row) env.vars.push({ key, value });
+      else if (!row.value) row.value = value;
+    }
+    state.chosen[collection] = env.id;
     search.value = '';
     select(items[0].id);
     toast(tr('api.imported', items.length));
@@ -172,11 +237,13 @@
   function render() {
     search.placeholder = tr('api.search'); search.setAttribute('aria-label', tr('api.search'));
     setIcon(newButton, 'newFile', 'api.new'); setIcon(importButton, 'down', 'api.import');
+    setIcon(editButton, 'rename', 'api.editEnv'); setIcon(envButton, 'plus', 'api.newEnv');
+    envSelect.setAttribute('aria-label', tr('api.env'));
     renderList(); renderEditor();
   }
 
   window.initApi = (stored) => {
-    if (Array.isArray(stored?.items)) state = { items: stored.items, current: stored.current };
+    if (Array.isArray(stored?.items)) state = { items: stored.items, current: stored.current, envs: stored.envs ?? [], chosen: stored.chosen ?? {} };
     saved.api = state;
     render();
   };

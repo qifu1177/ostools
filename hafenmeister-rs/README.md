@@ -118,12 +118,16 @@ Größe, Header und Inhalt der Antwort.
 Der Import liest Swagger 2.0 und OpenAPI 3.x als JSON oder YAML, von einer Adresse oder aus einer Datei. Anzugeben ist
 die Beschreibung selbst (etwa `…/openapi.json` oder `…/v3/api-docs`), nicht die Swagger-UI-Seite. Jede Operation wird zu
 einer Anfrage mit Beispiel-Body, gruppiert nach Tags. Platzhalter wie `{id}` in der URL sind vor dem Senden zu ersetzen.
-Kopfzeilen zur Anmeldung sind abgeschaltet angelegt; mit dem Eintragen des Werts werden sie aktiv. Ein erneuter Import
-mit gleichem Titel ersetzt die Sammlung nach einer Rückfrage.
+Ein erneuter Import mit gleichem Titel ersetzt die Sammlung nach einer Rückfrage.
 
-Grenzen: kein Datei-Upload (`multipart/form-data`), keine Umgebungsvariablen, kein OAuth-Ablauf, Verweise nur innerhalb
+Umgebungen halten Variablen: `{{name}}` in URL, Parametern, Headern und Body wird beim Senden durch den Wert ersetzt.
+Jede Sammlung merkt sich ihre gewählte Umgebung. Fehlt ein Wert, wird nicht gesendet. Der Import legt eine Umgebung mit
+dem Titel der Beschreibung an: `{{baseUrl}}` ist mit der Serveradresse vorbelegt, Kopfzeilen zur Anmeldung verweisen auf
+Variablen wie `{{token}}`, deren Wert einzutragen ist. Bereits eingetragene Werte bleiben beim erneuten Import erhalten.
+
+Grenzen: kein Datei-Upload (`multipart/form-data`), kein OAuth-Ablauf, Verweise nur innerhalb
 der Datei. Antworten werden nach 2 MB gekürzt, Anfragen nach 30 Sekunden abgebrochen.
-Die Anfragen samt eingetragener Tokens liegen unverschlüsselt in `zustand.json` im App-Datenordner.
+Anfragen und Variablen samt eingetragener Tokens liegen unverschlüsselt in `zustand.json` im App-Datenordner.
 
 ## Vorschau
 

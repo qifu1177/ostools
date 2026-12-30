@@ -56,7 +56,7 @@ button > svg { display: block; width: 16px; height: 16px; margin: 0 auto; fill: 
 .api-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .api-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 10px 0; }
 .api-side .api-bar { padding-bottom: 8px; gap: 4px; }
-.api-side input, .api-name, .api-url { flex: 1; min-width: 0; }
+.api-side input, .api-side select, .api-name, .api-url { flex: 1; min-width: 0; }
 .api-list { flex: 1; min-height: 0; overflow: auto; }
 .api-collection { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 6px 4px 10px; background: var(--shoal); }
 .api-collection strong, .api-item span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -76,6 +76,9 @@ button > svg { display: block; width: 16px; height: 16px; margin: 0 auto; fill: 
 .api-response { flex: 1; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--coast); }
 .api-response .api-bar { padding-bottom: 6px; gap: 16px; }
 .api-copy { margin-left: auto; }
+.api-var { grid-template-columns: minmax(0,1fr) minmax(0,2fr) auto; }
+.api-editor.api-vars { flex: 1; }
+.api-hint { margin: 0; padding: 8px 10px 0; color: var(--ink-2); }
 .api-ok { color: var(--add); }
 .api-error { color: var(--del); }
 .api-response > p { padding: 0 10px; overflow-wrap: anywhere; user-select: text; }
