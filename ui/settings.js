@@ -33,6 +33,78 @@
     paint(); native();
   };
 
+  // Zugangspasswort der Passwortverwaltung: festlegen, ändern oder entfernen
+  const accessButton = $('#set-access');
+  const removeButton = $('#remove-access');
+  let hasAccess = false;
+  function paintAccess() {
+    accessButton.dataset.i18n = hasAccess ? 'access.change' : 'access.set';
+    accessButton.textContent = tr(accessButton.dataset.i18n);
+    removeButton.hidden = !hasAccess;
+  }
+  const refreshAccess = () => api.access.status().then((set) => { hasAccess = set; paintAccess(); });
+  async function editAccess() {
+    await refreshAccess();
+    let error = null;
+    for (;;) {
+      const box = (autocomplete) => h('input', { type: 'password', autocomplete });
+      const current = box('current-password'), next = box('new-password'), repeat = box('new-password');
+      const field = (key, input) => h('label', { class: 'pw-field' }, tr(key), input);
+      const answer = ask({
+        title: tr(hasAccess ? 'access.change' : 'access.set'),
+        body: [
+          error && h('p', { role: 'alert' }, error),
+          hasAccess && field('access.current', current),
+          field('access.new', next),
+          field('access.repeat', repeat),
+        ].filter(Boolean),
+        buttons: [{ label: tr('access.save'), value: 'ok', kind: 'primary' }],
+      });
+      (hasAccess ? current : next).focus();
+      if (await answer !== 'ok') return;
+      if (next.value !== repeat.value) { error = tr('access.mismatch'); continue; }
+      try {
+        await api.access.set(current.value, next.value);
+      } catch (e) {
+        error = tr(e.message);
+        continue;
+      }
+      await refreshAccess();
+      toast(tr('access.saved'));
+      return;
+    }
+  }
+  async function removeAccess() {
+    let error = null;
+    for (;;) {
+      const current = h('input', { type: 'password', autocomplete: 'current-password' });
+      const answer = ask({
+        title: tr('access.remove'),
+        body: [
+          error && h('p', { role: 'alert' }, error),
+          tr('access.removeHint'),
+          h('label', { class: 'pw-field' }, tr('access.current'), current),
+        ].filter(Boolean),
+        buttons: [{ label: tr('access.remove'), value: 'ok', kind: 'danger' }],
+      });
+      current.focus();
+      if (await answer !== 'ok') return;
+      try {
+        await api.access.remove(current.value);
+      } catch (e) {
+        error = tr(e.message);
+        continue;
+      }
+      await refreshAccess();
+      toast(tr('access.removed'));
+      return;
+    }
+  }
+  removeButton.onclick = () => removeAccess().catch((e) => showError(tr('access.label'), e));
+  accessButton.onclick = () => editAccess().catch((e) => showError(tr('access.label'), e));
+  paintAccess();
+  refreshAccess().catch(() => {});
+
   $('#set-language').onchange = (e) => change({ language: e.target.value });
   $$('#set-theme button').forEach((b) => { b.onclick = () => change({ theme: b.dataset.choice }); });
   systemDark.addEventListener('change', paintTheme);

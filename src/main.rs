@@ -372,6 +372,31 @@ async fn state_save(app: AppHandle, mut state: Value) -> Result<(), String> {
     .await
 }
 
+// Das Zugangspasswort liegt getrennt von zustand.json, damit das Speichern der Oberfläche es nicht berührt.
+fn access_file(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("zugang.hash"))
+}
+#[tauri::command]
+fn access_status(app: AppHandle) -> Result<bool, String> {
+    access_file(&app)?.try_exists().map_err(|e| e.to_string())
+}
+#[tauri::command]
+async fn access_check(app: AppHandle, password: String) -> Result<bool, String> {
+    let file = access_file(&app)?;
+    blocking(move || secrets::access_matches(&file, &password)).await
+}
+#[tauri::command]
+async fn access_set(app: AppHandle, current: String, password: String) -> Result<(), String> {
+    let file = access_file(&app)?;
+    blocking(move || secrets::set_access(&file, &current, &password)).await
+}
+
+#[tauri::command]
+async fn access_remove(app: AppHandle, current: String) -> Result<(), String> {
+    let file = access_file(&app)?;
+    blocking(move || secrets::remove_access(&file, &current)).await
+}
+
 // Ohne eigenes Menü schlösse Cmd+W unter macOS das Fenster statt des Tabs.
 #[cfg(target_os = "macos")]
 fn menu(app: &AppHandle, lang: &str) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
@@ -497,6 +522,9 @@ fn main() {
             clipboard_write,
             state_load,
             state_save,
+            access_status,
+            access_check,
+            access_set, access_remove,
             set_appearance
         ])
         .run(tauri::generate_context!())

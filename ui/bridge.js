@@ -66,6 +66,12 @@
     },
     // fn liefert false, wenn das Fenster offen bleiben soll
     onClose: (fn) => window.__TAURI__.window.getCurrentWindow().onCloseRequested(async (e) => { if (!(await fn())) e.preventDefault(); }),
+    access: {
+      status: () => call('access_status'),
+      check: (password) => call('access_check', { password }),
+      set: (current, password) => call('access_set', { current, password }),
+      remove: (current) => call('access_remove', { current }),
+    },
     cancel: (id) => call('job_cancel', { id }),
     setAppearance: (lang, theme) => call('set_appearance', { lang, theme }),
     copyText: (text) => call('clipboard_write', { text: String(text) }),

@@ -27,7 +27,42 @@
   });
   grip.addEventListener('lostpointercapture', () => persist());
   grip.addEventListener('dblclick', () => { delete state.side; applySide(); persist(); });
-  el.append(h('aside', { class: 'api-side' }, h('div', { class: 'api-bar' }, search, newButton), list), grip, main);
+  const side = h('aside', { class: 'api-side' }, h('div', { class: 'api-bar' }, search, newButton), list);
+
+  // Sperre: Ist ein Zugangspasswort gesetzt (Einstellungen), erscheinen die Einträge erst nach dessen Eingabe.
+  const code = h('input', { type: 'password', autocomplete: 'current-password' });
+  const wrong = h('p', { role: 'alert' });
+  const gate = h('form', { class: 'pw-gate', onsubmit: (e) => { e.preventDefault(); unlock(); } },
+    h('label', { class: 'pw-field' }, h('span', { 'data-i18n': 'access.enter' }), code),
+    h('button', { class: 'primary', 'data-i18n': 'access.unlock' }), wrong);
+  let open = false;
+  function setOpen(yes) {
+    open = yes;
+    for (const part of [side, grip, main]) part.hidden = !yes;
+    gate.hidden = true;
+    code.value = ''; wrong.textContent = '';
+  }
+  async function guard() {
+    const locked = await api.access.status();
+    if (currentView !== 'passwords') return;
+    if (!locked) { setOpen(true); return; }
+    gate.hidden = false;
+    code.focus();
+  }
+  async function unlock() {
+    try {
+      const ok = await api.access.check(code.value);
+      if (currentView !== 'passwords') return;
+      if (ok) { setOpen(true); return; }
+      wrong.textContent = tr('err.access_wrong');
+      code.select();
+    } catch (e) {
+      wrong.textContent = tr(e.message);
+    }
+  }
+  el.append(side, grip, main, gate);
+  translate(gate);
+  setOpen(false);
 
   function select(key) {
     state.current = key;
@@ -102,6 +137,10 @@
     render();
   };
   document.addEventListener('lang', render);
-  // Beim Verlassen der Ansicht das Passwort wieder verbergen
-  document.addEventListener('view', () => { if (visible) { visible = false; renderEditor(); } });
+  // Beim Verlassen der Ansicht das Passwort wieder verbergen und sperren
+  document.addEventListener('view', (e) => {
+    if (visible) { visible = false; renderEditor(); }
+    if (e.detail !== 'passwords') setOpen(false);
+    else if (!open) guard().catch((err) => toast(tr(err.message)));
+  });
 })();

@@ -1546,3 +1546,35 @@ fn passwoerter_stehen_verschluesselt_in_der_datei() {
     assert!(!secrets::seal(&mut new, &serde_json::Value::Null, || None));
     assert_eq!(new["passwords"]["items"][0]["value"], "");
 }
+
+#[test]
+fn zugangspasswort_setzen_aendern_und_entfernen() {
+    let tmp = Tmp::new();
+    let file = tmp.p("a/neu/zugang.hash");
+    assert!(secrets::set_access(&file, "", "").unwrap_err().starts_with("err.access_empty"));
+    assert!(!file.exists());
+
+    secrets::set_access(&file, "", "erstes").unwrap();
+    assert!(!fs::read_to_string(&file).unwrap().contains("erstes"));
+    assert!(secrets::access_matches(&file, "erstes").unwrap());
+    assert!(!secrets::access_matches(&file, "anderes").unwrap());
+
+    // Ändern nur mit dem bisherigen Passwort
+    assert!(secrets::set_access(&file, "falsch", "zweites").unwrap_err().starts_with("err.access_wrong"));
+    assert!(secrets::access_matches(&file, "erstes").unwrap());
+    secrets::set_access(&file, "erstes", "zweites").unwrap();
+    assert!(secrets::access_matches(&file, "zweites").unwrap());
+    assert!(!secrets::access_matches(&file, "erstes").unwrap());
+
+    // Entfernen nur mit dem gültigen Passwort; danach lässt sich neu festlegen
+    assert!(secrets::remove_access(&file, "erstes").unwrap_err().starts_with("err.access_wrong"));
+    assert!(file.exists());
+    secrets::remove_access(&file, "zweites").unwrap();
+    assert!(!file.exists());
+    secrets::set_access(&file, "", "zweites").unwrap();
+
+    // Eine beschädigte Datei öffnet nichts und wird nicht einfach überschrieben
+    fs::write(&file, "kaputt").unwrap();
+    assert!(secrets::access_matches(&file, "zweites").is_err());
+    assert!(secrets::set_access(&file, "", "drittes").is_err());
+}

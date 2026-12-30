@@ -1,7 +1,10 @@
 //! Passwörter, Werte der API-Variablen sowie geheimer Header, Parameter und Formularfelder stehen verschlüsselt in zustand.json; der Schlüssel liegt im System-Schlüsselbund.
 use aes_gcm::aead::{Aead, AeadCore, KeyInit, OsRng};
 use aes_gcm::{Aes256Gcm, Nonce};
+use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
+use argon2::Argon2;
 use serde_json::{Map, Value};
+use std::path::Path;
 use std::sync::OnceLock;
 
 pub type Key = [u8; 32];
@@ -132,4 +135,35 @@ pub fn open(state: &mut Value, key: impl Fn() -> Option<Key>) {
         }
         row.insert("value".into(), plain.unwrap_or_default().into());
     });
+}
+
+/// Passt `password` zum Zugangspasswort der Passwortverwaltung? In `file` steht nur dessen gesalzener Argon2-Hash.
+pub fn access_matches(file: &Path, password: &str) -> Result<bool, String> {
+    let stored = std::fs::read_to_string(file).map_err(|e| e.to_string())?;
+    let hash = PasswordHash::new(stored.trim()).map_err(|e| e.to_string())?;
+    Ok(Argon2::default().verify_password(password.as_bytes(), &hash).is_ok())
+}
+
+/// Hebt die Sperre auf. `current` muss zum gesetzten Passwort passen.
+pub fn remove_access(file: &Path, current: &str) -> Result<(), String> {
+    if !access_matches(file, current)? {
+        return Err(crate::msg("err.access_wrong", &[]));
+    }
+    std::fs::remove_file(file).map_err(|e| e.to_string())
+}
+
+/// Setzt oder ändert das Zugangspasswort. Gibt es schon eines, muss `current` dazu passen.
+pub fn set_access(file: &Path, current: &str, password: &str) -> Result<(), String> {
+    if password.is_empty() {
+        return Err(crate::msg("err.access_empty", &[]));
+    }
+    if file.try_exists().map_err(|e| e.to_string())? && !access_matches(file, current)? {
+        return Err(crate::msg("err.access_wrong", &[]));
+    }
+    let salt = SaltString::generate(&mut OsRng);
+    let hash = Argon2::default().hash_password(password.as_bytes(), &salt).map_err(|e| e.to_string())?.to_string();
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(file, hash).map_err(|e| e.to_string())
 }

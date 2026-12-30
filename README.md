@@ -174,8 +174,14 @@ mit Suche über Titel, Benutzername und Adresse sowie Knöpfen zum Kopieren.
 
 Die Einträge liegen in `zustand.json` im App-Datenordner. Verschlüsselt (AES-256-GCM, Schlüssel im System-Schlüsselbund)
 ist **nur das Passwort**; Titel, Benutzername, Adresse und Notiz stehen im Klartext in der Datei. Ohne Zugriff auf den
-Schlüsselbund werden neue Passwörter nicht gespeichert. Es gibt kein Master-Passwort: Wer die App unter deinem Konto
-öffnet, sieht die Passwörter. Ein kopiertes Passwort bleibt in der Zwischenablage, bis etwas anderes kopiert wird.
+Schlüsselbund werden neue Passwörter nicht gespeichert.
+
+Unter „Einstellungen“ lässt sich ein Passwort für die Passwortverwaltung festlegen, ändern und entfernen (zum Ändern und Entfernen ist das bisherige
+nötig). Danach fragt die Ansicht „Passwörter“ bei jedem Öffnen danach. Gespeichert wird nur ein gesalzener Argon2-Hash in
+`zugang.hash` im App-Datenordner. Das ist eine Zugangssperre in der Oberfläche, kein Master-Passwort: Die Einträge werden
+weiter mit dem Schlüssel aus dem Schlüsselbund verschlüsselt. Wer unter deinem Konto `zugang.hash` löscht, hebt die Sperre
+auf; so kommst du auch nach einem vergessenen Passwort wieder an die Einträge. Ohne festgelegtes Passwort sieht jeder, der
+die App unter deinem Konto öffnet, die Passwörter. Ein kopiertes Passwort bleibt in der Zwischenablage, bis etwas anderes kopiert wird.
 
 ## Vorschau
 
