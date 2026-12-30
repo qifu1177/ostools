@@ -1,5 +1,5 @@
 'use strict';
-// Vorschau anstelle des rechten Fensters: Bild, Video, PDF, Markdown und Text (PNG, JPEG, Markdown und Text bearbeitbar).
+// Vorschau anstelle eines der beiden Fenster: Bild, Video, PDF, Markdown und Text (PNG, JPEG, Markdown und Text bearbeitbar).
 (() => {
   const api = window.api;
   const KINDS = {

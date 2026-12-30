@@ -40,7 +40,7 @@ nach einem Neustart erhalten. Im Raster bewegen die Pfeiltasten die Auswahl in a
 | Taste | Wirkung |
 |---|---|
 | F5 / F6 | Auswahl ins andere Fenster kopieren / verschieben |
-| F3 | Vorschau anstelle des rechten Fensters ein- oder ausblenden |
+| F3 | Vorschau anstelle des anderen Fensters ein- oder ausblenden |
 | Strg+S | In der Vorschau speichern |
 | Strg+F (in der Vorschau) | In der Datei suchen; Enter / Umschalt+Enter springt zum nächsten / vorherigen Treffer |
 | Esc (in der Vorschau) | Suche schließen, dann Vollbild beenden |
@@ -190,13 +190,15 @@ Ein kopiertes Passwort bleibt in der Zwischenablage, bis etwas anderes kopiert w
 
 ## Vorschau
 
-F3 oder der Knopf „Vorschau“ zeigt rechts die links ausgewählte Datei: Bild, Video, PDF, Markdown oder Text.
+F3 oder der Knopf „Vorschau“ (in der Mitte und in der Aktionsleiste jedes Fensters) zeigt die im aktiven Fenster ausgewählte Datei anstelle des anderen Fensters:
+Bild, Video, PDF, Markdown oder Text. Ist im aktiven Fenster ein Terminal- oder Git-Tab offen, ersetzt die Vorschau
+dieses Fenster und zeigt die Auswahl des anderen.
 Text und Markdown (UTF-8, bis 2 MB) lassen sich bearbeiten und speichern, ebenso PNG- und JPEG-Bilder (bis 50 MB
 und 64 Megapixel): drehen, spiegeln, zuschneiden, Größe ändern, Freihand, Pfeil, Rechteck und Text, mit Rückgängig
 (Strg/Cmd+Z) und Wiederholen (Strg/Cmd+Umschalt+Z oder Strg/Cmd+Y). Speichern überschreibt das Original und fragt nach, wenn die Datei inzwischen geändert wurde. Dabei
 gehen Aufnahmedaten (EXIF, etwa Datum und GPS), Farbprofil und 16-Bit-Farbtiefe verloren; JPEG wird neu komprimiert. Animierte PNG sowie andere
 Bildformate werden nur angezeigt. Bei jedem Bild kopiert ein Knopf in der Kopfzeile den vollständigen Pfad. Solange die Vorschau offen ist,
-ist das Übertragen ins rechte Fenster gesperrt. Welche Bild- und Videoformate laufen, hängt vom Webview des
+ist das Übertragen ins andere Fenster gesperrt. Welche Bild- und Videoformate laufen, hängt vom Webview des
 Systems ab; unter Linux zeigt WebKitGTK keine PDFs an.
 
 In Text und Markdown sucht die Lupe (Strg+F) ohne Beachtung der Groß-/Kleinschreibung, höchstens 2000 Treffer.

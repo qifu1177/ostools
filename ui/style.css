@@ -208,7 +208,7 @@ td.act button { height: 26px; color: var(--mark); }
 .row.locked .name { color: var(--ink-2); }
 .row.drop { box-shadow: inset 0 0 0 2px var(--mark); }
 .list.drop { box-shadow: inset 0 0 0 2px var(--mark); }
-.actions .icon[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: var(--deep); }
+.actions :is(.icon, .ib)[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: var(--deep); }
 /* Rasteransicht */
 .tabs .viewmode { height: 28px; margin: 1px 6px 0 auto; }
 .tabs .viewmode[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: var(--deep); }
@@ -254,7 +254,8 @@ dialog .buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap
 .pane.tool > :is(.where, .actions, .cols, .list, .foot), .pane.tool .viewmode { display: none; }
 .term-host { flex: 1; min-width: 0; min-height: 0; overflow: hidden; margin: 6px 0 0 8px; }
 
-/* Vorschau anstelle des rechten Fensters */
+/* Vorschau anstelle eines Fensters */
+#preview.left { order: -1; }
 .transfer button[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: var(--deep); }
 .preview-head { flex: none; display: flex; align-items: center; gap: 6px; padding: 7px 8px; background: var(--shallow); }
 .preview-head strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
