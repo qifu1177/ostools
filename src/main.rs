@@ -79,8 +79,12 @@ async fn files_list(path: String) -> Result<files::Listing, String> {
 }
 
 #[tauri::command]
-async fn files_search(jobs: State<'_, Jobs>, id: String, path: String, query: String, regex: bool, content: bool, hidden: bool) -> Result<files::Matches, String> {
-    job(jobs, id, move |cancel| files::search(&path, &query, regex, content, hidden, cancel)).await
+async fn files_search(app: AppHandle, jobs: State<'_, Jobs>, id: String, path: String, query: String, regex: bool, content: bool, hidden: bool) -> Result<files::Matches, String> {
+    let event_id = id.clone();
+    job(jobs, id, move |cancel| {
+        files::search(&path, &query, regex, content, hidden, &|data| drop(app.emit("search", WithId { id: event_id.clone(), data })), cancel)
+    })
+    .await
 }
 
 #[derive(Serialize)]

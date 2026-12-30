@@ -299,9 +299,23 @@
       try { hits = await api.files.search(id, t.path, t.filter.trim(), t.regex, t.content, showHidden); } catch (e) { hits = { entries: [], error: e.message }; }
       if (t.job !== id) return;
       t.job = null; t.busy = false; t.hits = hits;
-      if (tabOf(p) === t) arrange(p);
+      if (tabOf(p) === t) update(p);
     }, 250); // nicht bei jedem Tastendruck die Platte durchlaufen
   }
+  // Neue Treffer sortieren sich ein; Cursor und Anker bleiben dabei auf ihrem Eintrag.
+  function update(p) {
+    const t = tabOf(p); const cur = p.view[t.cur]?.name; const anchor = p.view[t.anchor]?.name;
+    arrange(p);
+    t.cur = p.view.findIndex((x) => x.name === cur); t.anchor = p.view.findIndex((x) => x.name === anchor);
+    rows(p);
+  }
+  // Zwischenstände der laufenden Suche. Beim Auffrischen (keep) bleiben die alten Treffer bis zum Ende stehen.
+  api.files.onSearch(({ id, entries }) => panes.forEach((p) => p.tabs.forEach((t) => {
+    if (t.job !== id || (t.hits && !t.hits.partial)) return;
+    t.hits = { partial: true, entries: (t.hits?.entries || []).concat(entries) };
+    // Während des Ziehens nicht neu zeichnen, sonst bräche es ab.
+    if (tabOf(p) === t && !drag) update(p);
+  })));
   function toggleSearch(p, on = !tabOf(p).deep) {
     const t = tabOf(p); t.deep = on; if (!on) t.content = false; t.sel.clear(); t.cur = -1; t.anchor = -1;
     runSearch(p, t); show(p); p.ui.filter.focus();

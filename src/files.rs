@@ -88,7 +88,7 @@ pub struct Crumb {
     pub name: String,
     pub path: String,
 }
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Clone)]
 pub struct Entry {
     pub name: String,
     pub path: String,
@@ -191,6 +191,15 @@ pub struct Matches {
     pub truncated: bool,
 }
 
+/// So oft meldet die Suche höchstens neue Treffer.
+const SEARCH_BATCH: Duration = Duration::from_millis(200);
+
+/// Die seit der letzten Meldung gefundenen Treffer.
+#[derive(Clone, Serialize)]
+pub struct Found {
+    pub entries: Vec<Entry>,
+}
+
 /// * steht für beliebig viele Zeichen, ? für genau eines. Das Muster gilt für den ganzen Namen.
 fn wildcard(pattern: &[char], name: &[char]) -> bool {
     let (mut p, mut n) = (0, 0);
@@ -241,7 +250,8 @@ fn find_in_file(path: &Path, needle: &Regex) -> Option<String> {
 /// Mit * oder ? ist query ein Muster für den ganzen Namen. Mit regex ist query ein regulärer Ausdruck.
 /// Mit content zählt statt des Namens der Text der Dateien, Zeile für Zeile; * und ? sind dann gewöhnliche Zeichen.
 /// Der Name eines Treffers ist sein Pfad ab dem Startordner. Verknüpften Ordnern wird nicht gefolgt.
-pub fn search(input: &str, query: &str, regex: bool, content: bool, hidden: bool, cancel: &AtomicBool) -> Result<Matches, String> {
+/// on_hits bekommt Treffer schon während der Suche; das Ergebnis enthält trotzdem alle.
+pub fn search(input: &str, query: &str, regex: bool, content: bool, hidden: bool, on_hits: &dyn Fn(Found), cancel: &AtomicBool) -> Result<Matches, String> {
     let root = normalize(input)?;
     let fail = |e: io::Error| msg("err.open_dir", &[&root.display().to_string(), &explain(&e)]);
     let query = query.trim();
@@ -260,6 +270,8 @@ pub fn search(input: &str, query: &str, regex: bool, content: bool, hidden: bool
     if needle.is_empty() {
         return Ok(out);
     }
+    // Wie viele Treffer schon gemeldet sind und wann zuletzt; der erste wird sofort gemeldet.
+    let (mut sent, mut last) = (0, None::<Instant>);
     // Ebene für Ebene, damit nahe Treffer auch beim Erreichen der Grenze dabei sind
     let mut queue = VecDeque::from([root.clone()]);
     let mut first = Some(fs::read_dir(&root).map_err(fail)?);
@@ -269,6 +281,10 @@ pub fn search(input: &str, query: &str, regex: bool, content: bool, hidden: bool
         for d in kids.flatten() {
             if cancel.load(Ordering::Relaxed) {
                 return Ok(out);
+            }
+            if out.entries.len() > sent && last.map_or(true, |t| t.elapsed() >= SEARCH_BATCH) {
+                on_hits(Found { entries: out.entries[sent..].to_vec() });
+                (sent, last) = (out.entries.len(), Some(Instant::now()));
             }
             let name = d.file_name().to_string_lossy().into_owned();
             if !hidden && name.starts_with('.') {

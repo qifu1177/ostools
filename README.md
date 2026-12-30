@@ -79,7 +79,8 @@ Ist der Knopf „.*“ neben dem Feld gedrückt, ist die Eingabe ein regulärer 
 Groß-/Kleinschreibung für den Namen, nicht für den Pfad; ohne `^` und `$` genügt ein Teil des Namens.
 Gezeigt werden höchstens 1000 Treffer mit ihrem Pfad ab
 dem geöffneten Ordner; verknüpften Ordnern folgt die Suche nicht. „Im Ordner zeigen“ im Kontextmenü springt zum
-Fundort, Esc im Suchfeld beendet die Suche.
+Fundort, Esc im Suchfeld beendet die Suche. Treffer erscheinen schon während der Suche und sortieren sich in die
+Liste ein.
 
 Der Knopf mit den Textzeilen daneben sucht statt in den Namen im Inhalt der Dateien, ebenfalls mit allen
 Unterordnern. Gezeigt wird je Datei die erste passende Zeile mit ihrer Nummer. Ein Ausdruck gilt Zeile für Zeile;

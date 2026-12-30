@@ -34,6 +34,7 @@
       reveal: (path) => call('files_reveal', { path }),
       watch: (pane, dir) => call('files_watch', { pane, dir }),
       onTransfer: on('transfer'),
+      onSearch: on('search'),
       onChanged: on('changed'),
       pathOf: (path) => path, // dnd.js liefert für Dateien von außen schon Pfade
     },
