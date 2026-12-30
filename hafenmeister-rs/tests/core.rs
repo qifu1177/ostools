@@ -1160,20 +1160,23 @@ fn tokens_verschluesselt_speichern() {
 }
 
 #[test]
-fn authorization_header_stehen_verschluesselt_in_der_datei() {
+fn anmelde_header_stehen_verschluesselt_in_der_datei() {
     let key = || Some([7u8; 32]);
     let plain = serde_json::json!({"api":{"items":[{"id":"i","headers":[
         {"on":true,"key":"Authorization","value":"Bearer geheim"},
         {"on":false,"key":" authorization ","value":"Basic {{basic}}xyz"},
         {"on":true,"key":"Proxy-Authorization","value":"Basic cHJveHk="},
         {"on":true,"key":"Authorization","value":"Bearer {{token}}"},
-        {"on":true,"key":"Accept","value":"text/plain"}]}]}});
+        {"on":true,"key":"Accept","value":"text/plain"},
+        {"on":true,"key":"x-api-key","value":"geheim-api"},
+        {"on":true,"key":"Cookie","value":"sid=geheim; theme={{theme}}"},
+        {"on":true,"key":"X-API-Key","value":"{{apiKey}}"}]}]}});
     let mut stored = plain.clone();
     assert!(secrets::seal(&mut stored, &serde_json::Value::Null, key));
     let text = stored.to_string();
     assert!(!["geheim", "xyz", "cHJveHk"].iter().any(|s| text.contains(s)), "{text}");
     // Verweise auf Variablen und andere Header bleiben lesbar
-    assert!(text.contains("Bearer {{token}}") && text.contains("text/plain"), "{text}");
+    assert!(["Bearer {{token}}", "text/plain", "{{apiKey}}"].iter().all(|s| text.contains(s)), "{text}");
 
     let mut loaded = stored.clone();
     secrets::open(&mut loaded, key);

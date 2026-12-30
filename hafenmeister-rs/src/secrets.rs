@@ -1,4 +1,4 @@
-//! Werte der API-Variablen und Authorization-Header stehen verschlüsselt in zustand.json; der Schlüssel liegt im System-Schlüsselbund.
+//! Werte der API-Variablen und Anmelde-Header stehen verschlüsselt in zustand.json; der Schlüssel liegt im System-Schlüsselbund.
 use aes_gcm::aead::{Aead, AeadCore, KeyInit, OsRng};
 use aes_gcm::{Aes256Gcm, Nonce};
 use serde_json::{Map, Value};
@@ -49,7 +49,7 @@ fn each_secret(state: &mut Value, mut f: impl FnMut((&str, &str), &Value, usize,
             for (i, row) in owner.get_mut(place.1).and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
                 let Some(row) = row.as_object_mut() else { continue };
                 let name = row.get("key").and_then(Value::as_str).unwrap_or_default().trim();
-                if place.1 == "vars" || ["authorization", "proxy-authorization"].iter().any(|h| name.eq_ignore_ascii_case(h)) {
+                if place.1 == "vars" || ["authorization", "proxy-authorization", "x-api-key", "cookie"].iter().any(|h| name.eq_ignore_ascii_case(h)) {
                     f(place, &id, i, row);
                 }
             }
