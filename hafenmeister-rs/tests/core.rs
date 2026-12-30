@@ -1170,7 +1170,10 @@ fn anmelde_header_stehen_verschluesselt_in_der_datei() {
         {"on":true,"key":"Accept","value":"text/plain"},
         {"on":true,"key":"x-api-key","value":"geheim-api"},
         {"on":true,"key":"Cookie","value":"sid=geheim; theme={{theme}}"},
-        {"on":true,"key":"X-API-Key","value":"{{apiKey}}"}]}]}});
+        {"on":true,"key":"X-API-Key","value":"{{apiKey}}"},
+        {"on":true,"key":"X-Auth-Token","value":"geheim-token"},
+        {"on":true,"key":"api_key","value":"geheim-key"},
+        {"on":true,"key":"Client-SECRET","value":"geheim-secret"}]}]}});
     let mut stored = plain.clone();
     assert!(secrets::seal(&mut stored, &serde_json::Value::Null, key));
     let text = stored.to_string();
@@ -1193,4 +1196,58 @@ fn anmelde_header_stehen_verschluesselt_in_der_datei() {
     assert!(!secrets::seal(&mut new, &serde_json::Value::Null, || None));
     assert!(!new.to_string().contains("geheim"));
     assert_eq!(new["api"]["items"][0]["headers"][3]["value"], "Bearer {{token}}");
+}
+
+#[test]
+fn geheime_parameter_stehen_verschluesselt_in_der_datei() {
+    let key = || Some([7u8; 32]);
+    let plain = serde_json::json!({"api":{"items":[{"id":"i",
+        "headers":[{"on":true,"key":"X-Api-Key","value":"geheim-header"}],
+        "params":[
+            {"on":true,"key":"api_key","value":"geheim-key"},
+            {"on":false,"key":"Access_Token","value":"geheim-token"},
+            {"on":true,"key":"client_secret","value":"{{secret}}"},
+            {"on":true,"key":"page","value":"seite-2"}]}]}});
+    let mut stored = plain.clone();
+    assert!(secrets::seal(&mut stored, &serde_json::Value::Null, key));
+    let text = stored.to_string();
+    assert!(!text.contains("geheim"), "{text}");
+    assert!(["{{secret}}", "seite-2"].iter().all(|s| text.contains(s)), "{text}");
+
+    let mut loaded = stored.clone();
+    secrets::open(&mut loaded, key);
+    assert_eq!(loaded, plain);
+
+    let mut locked = stored.clone();
+    secrets::open(&mut locked, || None);
+    assert_eq!(locked["api"]["items"][0]["params"][0]["value"], "");
+    assert!(secrets::seal(&mut locked, &stored, || None));
+    assert_eq!(locked, stored);
+}
+
+#[test]
+fn geheime_formularfelder_stehen_verschluesselt_in_der_datei() {
+    let key = || Some([7u8; 32]);
+    let plain = serde_json::json!({"api":{"items":[{"id":"i","form":[
+        {"on":true,"key":"client_secret","value":"geheim-feld","file":false},
+        {"on":false,"key":"Token","value":"geheim-token","file":false},
+        {"on":true,"key":"api_key","value":"{{apiKey}}","file":false},
+        {"on":true,"key":"User_Password","value":"geheim-passwort","file":false},
+        {"on":true,"key":"keyfile","value":"schluessel.pem","file":true},
+        {"on":true,"key":"titel","value":"Bild","file":false}]}]}});
+    let mut stored = plain.clone();
+    assert!(secrets::seal(&mut stored, &serde_json::Value::Null, key));
+    let text = stored.to_string();
+    assert!(!text.contains("geheim"), "{text}");
+    assert!(["{{apiKey}}", "schluessel.pem", "Bild"].iter().all(|s| text.contains(s)), "{text}");
+
+    let mut loaded = stored.clone();
+    secrets::open(&mut loaded, key);
+    assert_eq!(loaded, plain);
+
+    let mut locked = stored.clone();
+    secrets::open(&mut locked, || None);
+    assert_eq!(locked["api"]["items"][0]["form"][0]["value"], "");
+    assert!(secrets::seal(&mut locked, &stored, || None));
+    assert_eq!(locked, stored);
 }

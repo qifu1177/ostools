@@ -122,7 +122,7 @@
       ...rows.map((row, i) => h('div', { class: 'api-pair api-form' },
         h('input', { type: 'checkbox', checked: row.on, 'aria-label': tr('api.use'), onchange: (e) => { row.on = e.target.checked; persist(); } }),
         pairField(row, 'key', 'api.key'),
-        h('select', { 'aria-label': tr('api.type'), onchange: (e) => { row.file = e.target.value === 'file'; row.value = ''; files.delete(row); persist(); renderEditor(); } },
+        h('select', { 'aria-label': tr('api.type'), onchange: (e) => { row.file = e.target.value === 'file'; row.value = ''; delete row.sealed; files.delete(row); persist(); renderEditor(); } },
           [['text', 'api.text'], ['file', 'api.file']].map(([value, key]) => h('option', { value, selected: (value === 'file') === Boolean(row.file) }, tr(key)))),
         row.file ? filePicker(row) : pairField(row, 'value', 'api.value'),
         iconBtn('close', 'api.removeRow', () => { rows.splice(i, 1); persist(); renderEditor(); }, 'ib'))),
@@ -238,7 +238,7 @@
       else for (const f of files.get(row)) { parts.push([key, f]); uploadSize += f.size; }
     }
     if (missing) { toast(tr('api.noValue', missing)); return; }
-    const locked = item.headers.find((p) => p.on && p.sealed && !p.value);
+    const locked = [...item.params, ...item.headers, ...(item.multipart ? item.form ?? [] : [])].find((p) => p.on && p.sealed && !p.value);
     if (locked) { toast(`${locked.key}: ${tr('api.locked')}`); return; }
     const open = url.match(/\{[^{}/]*\}/);
     if (open) { toast(tr('api.fillPath', open[0])); return; }

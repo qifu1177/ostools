@@ -1,4 +1,4 @@
-//! Werte der API-Variablen und Anmelde-Header stehen verschlüsselt in zustand.json; der Schlüssel liegt im System-Schlüsselbund.
+//! Werte der API-Variablen sowie geheimer Header, Parameter und Formularfelder stehen verschlüsselt in zustand.json; der Schlüssel liegt im System-Schlüsselbund.
 use aes_gcm::aead::{Aead, AeadCore, KeyInit, OsRng};
 use aes_gcm::{Aes256Gcm, Nonce};
 use serde_json::{Map, Value};
@@ -38,9 +38,9 @@ fn decrypt(key: &Key, stored: &str) -> Option<String> {
 }
 
 /// Listen unter /api mit geheimen Zeilen.
-const PLACES: [(&str, &str); 2] = [("envs", "vars"), ("items", "headers")];
+const PLACES: [(&str, &str); 4] = [("envs", "vars"), ("items", "headers"), ("items", "params"), ("items", "form")];
 
-/// Ruft `f` für jede Variable und jeden Anmelde-Header auf, mit Liste, ID des Besitzers und Zeilennummer.
+/// Ruft `f` für jede Variable und jeden geheimen Header, Parameter oder jedes geheime Formularfeld auf, mit Liste, ID des Besitzers und Zeilennummer.
 fn each_secret(state: &mut Value, mut f: impl FnMut((&str, &str), &Value, usize, &mut Map<String, Value>)) {
     for place in PLACES {
         let Some(owners) = state.pointer_mut(&format!("/api/{}", place.0)).and_then(Value::as_array_mut) else { continue };
@@ -48,8 +48,11 @@ fn each_secret(state: &mut Value, mut f: impl FnMut((&str, &str), &Value, usize,
             let id = owner["id"].clone();
             for (i, row) in owner.get_mut(place.1).and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
                 let Some(row) = row.as_object_mut() else { continue };
+                // Bei Dateizeilen steht als Wert nur der Dateiname.
+                if row.get("file").and_then(Value::as_bool) == Some(true) { continue }
                 let name = row.get("key").and_then(Value::as_str).unwrap_or_default().trim();
-                if place.1 == "vars" || ["authorization", "proxy-authorization", "x-api-key", "cookie"].iter().any(|h| name.eq_ignore_ascii_case(h)) {
+                let lower = name.to_ascii_lowercase();
+                if place.1 == "vars" || ["authorization", "cookie", "token", "key", "secret", "password"].iter().any(|part| lower.contains(part)) {
                     f(place, &id, i, row);
                 }
             }
@@ -89,7 +92,7 @@ pub fn seal(state: &mut Value, old: &Value, key: impl Fn() -> Option<Key>) -> bo
         let value = row.get("value").and_then(Value::as_str).unwrap_or_default();
         let stored = if value.is_empty() {
             sealed
-        } else if place.1 == "headers" && only_references(value) {
+        } else if place.1 != "vars" && only_references(value) {
             None
         } else {
             Some(key().and_then(|k| encrypt(&k, value)).map(Value::from).unwrap_or_else(|| {
