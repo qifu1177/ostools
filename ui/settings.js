@@ -2,8 +2,9 @@
 (() => {
   const api = window.api;
   const THEMES = ['system', 'light', 'dark'];
+  const IDLE_MINUTES = [1, 5, 10, 15, 30, 60];
   const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
-  let settings = { language: 'system', theme: 'system' };
+  let settings = { language: 'system', theme: 'system', idle: 5 };
 
   function paintTheme() {
     const dark = settings.theme === 'dark' || (settings.theme === 'system' && systemDark.matches);
@@ -14,6 +15,8 @@
     paintTheme();
     $('#set-language').value = settings.language;
     $$('#set-theme button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.choice === settings.theme)));
+    $('#set-idle').replaceChildren(...IDLE_MINUTES.map((n) => h('option', { value: n }, tr('settings.minutes', n))));
+    $('#set-idle').value = String(settings.idle);
   }
   // Menüleiste und Fensterrahmen gehören dem Backend.
   const native = () => api.setAppearance(lang, settings.theme).catch((e) => showError(tr('settings.nativeFailed'), e));
@@ -28,6 +31,7 @@
     settings = {
       language: LANGS.includes(stored?.language) ? stored.language : 'system',
       theme: THEMES.includes(stored?.theme) ? stored.theme : 'system',
+      idle: IDLE_MINUTES.includes(stored?.idle) ? stored.idle : 5,
     };
     saved.settings = settings;
     paint(); native();
@@ -41,6 +45,7 @@
     accessButton.dataset.i18n = hasAccess ? 'access.change' : 'access.set';
     accessButton.textContent = tr(accessButton.dataset.i18n);
     removeButton.hidden = !hasAccess;
+    $('#idle-setting').hidden = !hasAccess;
   }
   const refreshAccess = () => api.access.status().then((set) => { hasAccess = set; paintAccess(); });
   async function editAccess() {
@@ -109,6 +114,7 @@
   refreshAccess().catch(() => {});
 
   $('#set-language').onchange = (e) => change({ language: e.target.value });
+  $('#set-idle').onchange = (e) => change({ idle: Number(e.target.value) });
   $$('#set-theme button').forEach((b) => { b.onclick = () => change({ theme: b.dataset.choice }); });
   systemDark.addEventListener('change', paintTheme);
   paint();

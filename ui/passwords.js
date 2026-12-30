@@ -99,17 +99,17 @@
   setOpen(false);
 
   // Entsperrten Tresor nach Inaktivität sperren. Verglichen wird die Uhrzeit, damit auch die Zeit im Ruhezustand zählt.
-  const IDLE_LIMIT = 5 * 60 * 1000;
+  const idleMinutes = () => saved.settings?.idle ?? 5; // Wahl aus den Einstellungen
   let lastInput = Date.now();
   async function lockIfIdle() {
-    if (!vault || !loaded || Date.now() - lastInput < IDLE_LIMIT) return;
+    if (!vault || !loaded || Date.now() - lastInput < idleMinutes() * 60 * 1000) return;
     // Ein offener Dialog kann den Titel eines Eintrags zeigen.
     if ($('#dialog').open) $('#dialog').close();
     closeMenu();
     lock();
     setOpen(false);
     await guard();
-    if (!open) wrong.textContent = tr('access.idle');
+    if (!open) wrong.textContent = tr('access.idle', idleMinutes());
   }
   const checkIdle = () => lockIfIdle().catch((e) => toast(tr(e.message)));
   // Erst prüfen, dann zählen: Die erste Eingabe nach dem Ruhezustand darf die Frist nicht verlängern.

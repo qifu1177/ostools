@@ -37,7 +37,7 @@ const TEXTS = {
   'access.removed': ['Master-Passwort entfernt.', 'Master password removed.', '主密码已移除。'],
   'access.enter': ['Master-Passwort eingeben', 'Enter master password', '请输入主密码'],
   'access.unlock': ['Entsperren', 'Unlock', '解锁'],
-  'access.idle': ['Nach 5 Minuten ohne Eingabe gesperrt.', 'Locked after 5 minutes without input.', '5 分钟无操作，已锁定。'],
+  'access.idle': ['Nach {0} Min. ohne Eingabe gesperrt.', 'Locked after {0} min without input.', '{0} 分钟无操作，已锁定。'],
   'err.access_wrong': ['Das Passwort ist falsch.', 'Wrong password.', '密码错误。'],
   'err.access_empty': ['Das neue Passwort darf nicht leer sein.', 'The new password must not be empty.', '新密码不能为空。'],
   'access.forget': ['Ein vergessenes Master-Passwort lässt sich nicht zurücksetzen: Die Einträge sind dann verloren.', 'A forgotten master password cannot be reset: the entries are then lost.', '主密码一旦忘记无法重置，条目将永久丢失。'],
@@ -50,6 +50,8 @@ const TEXTS = {
   'settings.system': ['Wie System', 'System', '跟随系统'],
   'settings.light': ['Hell', 'Light', '浅色'],
   'settings.dark': ['Dunkel', 'Dark', '深色'],
+  'settings.idle': ['Tresor sperren nach Inaktivität', 'Lock vault after inactivity', '无操作后锁定保险库'],
+  'settings.minutes': ['{0} Min.', '{0} min', '{0} 分钟'],
   'settings.nativeFailed': ['Menü und Fensterrahmen nicht angepasst', 'Menu and window frame not updated', '无法更新菜单和窗口边框'],
 
   'dialog.cancel': ['Abbrechen', 'Cancel', '取消'],
