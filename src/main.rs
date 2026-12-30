@@ -175,6 +175,33 @@ async fn files_trash(paths: Vec<String>) -> Result<Vec<String>, String> {
     })
     .await
 }
+/// Natives Ziehen in andere Programme. Kehrt erst zurück, wenn losgelassen oder abgebrochen wurde.
+#[tauri::command]
+async fn files_drag(window: tauri::WebviewWindow, paths: Vec<String>, moving: bool) -> Result<(), String> {
+    let paths = files::drag_paths(&paths)?;
+    let (tx, rx) = mpsc::channel();
+    let target = window.clone();
+    window
+        .run_on_main_thread(move || {
+            #[cfg(any(target_os = "macos", windows))]
+            let handle = target;
+            #[cfg(not(any(target_os = "macos", windows)))]
+            let Ok(handle) = target.gtk_window() else { return };
+            let done = tx.clone();
+            let started = drag::start_drag(
+                &handle,
+                drag::DragItem::Files(paths),
+                drag::Image::Raw(include_bytes!("../icons/drag.png").to_vec()),
+                move |_, _| drop(done.send(Ok(()))),
+                drag::Options { mode: if moving { drag::DragMode::Move } else { drag::DragMode::Copy }, ..Default::default() },
+            );
+            if let Err(e) = started {
+                let _ = tx.send(Err(e.to_string()));
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    blocking(move || rx.recv().map_err(|e| e.to_string())?).await
+}
 #[tauri::command]
 async fn files_open(path: String) -> Result<(), String> {
     blocking(move || tauri_plugin_opener::open_path(path, None::<&str>).map_err(|e| e.to_string())).await
@@ -447,6 +474,7 @@ fn main() {
             files_zip,
             files_unzip,
             files_trash,
+            files_drag,
             files_open,
             files_reveal,
             files_watch,

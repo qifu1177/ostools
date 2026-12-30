@@ -54,6 +54,12 @@ nach einem Neustart erhalten. Im Raster bewegen die Pfeiltasten die Auswahl in a
 | Strg+H | Punktdateien zeigen oder ausblenden |
 | Beim Ablegen Strg / Umschalt | Direkt kopieren / verschieben, ohne Rückfrage |
 
+## Drag & Drop in andere Programme
+
+Dateien und Ordner lassen sich aus der Liste in den Finder, Explorer oder in andere Programme ziehen. Sobald der
+Zeiger das Fenster verlässt, übernimmt das Ziehen des Systems. Dabei wird kopiert; wer beim Verlassen des Fensters
+die Umschalt-Taste hält, verschiebt. Manche Programme nehmen nur das Kopieren an.
+
 ## Zip
 
 Die beiden Knöpfe unter „Verschieben“ in der mittleren Spalte (auch im Kontextmenü) arbeiten wie Kopieren vom aktiven ins
@@ -137,9 +143,12 @@ einer Anfrage mit Beispiel-Body, gruppiert nach Tags. Platzhalter wie `{id}` in 
 Ein erneuter Import mit gleichem Titel ersetzt die Sammlung nach einer Rückfrage.
 
 Umgebungen halten Variablen: `{{name}}` in URL, Parametern, Headern und Body wird beim Senden durch den Wert ersetzt.
-Jede Sammlung merkt sich ihre gewählte Umgebung. Fehlt ein Wert, wird nicht gesendet. Der Import legt eine Umgebung mit
-dem Titel der Beschreibung an: `{{baseUrl}}` ist mit der Serveradresse vorbelegt, Kopfzeilen zur Anmeldung verweisen auf
-Variablen wie `{{token}}`, deren Wert einzutragen ist. Bereits eingetragene Werte bleiben beim erneuten Import erhalten.
+Fehlt ein Wert, wird nicht gesendet. Jede API (Sammlung) hat ihre eigenen Umgebungen, etwa „Lokal“ und „Staging“, und
+merkt sich die gewählte; die Auswahl steht im Baum direkt unter dem Namen der API und zeigt nur die passenden. Unter „Gilt für“ lässt sich eine Umgebung beim Bearbeiten
+einer anderen API zuordnen oder für alle APIs freigeben. Umgebungen aus älteren Ständen, die sich keiner Sammlung
+eindeutig zuordnen lassen, gelten für alle. Der Import legt eine Umgebung mit dem Titel der Beschreibung an:
+`{{baseUrl}}` ist mit der Serveradresse vorbelegt, Kopfzeilen zur Anmeldung verweisen auf Variablen wie `{{token}}`,
+deren Wert einzutragen ist. Bereits eingetragene Werte bleiben beim erneuten Import erhalten.
 Beim Import über die Swagger-UI-Seite stammen Schema, Host und Port von `{{baseUrl}}` aus dem Link, der Pfad aus der
 Beschreibung (`http://localhost:8080/swagger-ui/` ergibt `http://localhost:8080`); liegt die Beschreibung auf einem
 anderen Server, gilt deren Angabe. Ein erneuter Import über einen Link aktualisiert `{{baseUrl}}` in der Umgebung, die

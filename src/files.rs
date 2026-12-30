@@ -321,6 +321,24 @@ fn check_name(name: &str) -> Result<&str, String> {
     Ok(n)
 }
 
+/// Pfade, die in ein anderes Programm gezogen werden dürfen: vollständig und vorhanden.
+pub fn drag_paths(paths: &[String]) -> Result<Vec<PathBuf>, String> {
+    if paths.is_empty() {
+        return Err(msg("err.full_path", &[]));
+    }
+    paths
+        .iter()
+        .map(|p| {
+            let path = PathBuf::from(p);
+            if !path.is_absolute() {
+                return Err(msg("err.full_path", &[]));
+            }
+            fs::symlink_metadata(&path).map_err(|e| msg("err.open_dir", &[p, &explain(&e)]))?;
+            Ok(path)
+        })
+        .collect()
+}
+
 pub fn mkdir(dir: &str, name: &str) -> Result<String, String> {
     let n = check_name(name)?;
     fs::create_dir(Path::new(dir).join(n)).map_err(|e| msg("err.mkdir", &[name, &explain(&e)]))?;

@@ -421,7 +421,11 @@
   // ---------- Ziehen und Ablegen ----------
   let hot = null;
   const heat = (el) => { if (hot !== el) { hot?.classList.remove('drop'); hot = el; el?.classList.add('drop'); } };
-  document.addEventListener('dragend', () => { drag = null; heat(null); });
+  document.addEventListener('dragend', (e) => {
+    drag = null; heat(null);
+    // Während des Ziehens wird nicht neu geladen; ein anderes Programm kann aber inzwischen verschoben haben.
+    if (e.dataTransfer.native) panes.forEach((p) => load(p));
+  });
   // Außerhalb von Ablageflächen: nichts tun (sonst öffnet Electron die Datei)
   document.addEventListener('dragover', (e) => { heat(null); e.preventDefault(); e.dataTransfer.dropEffect = 'none'; });
   document.addEventListener('drop', (e) => { e.preventDefault(); heat(null); drag = null; });
@@ -455,6 +459,7 @@
       const x = entryAt(p, e); if (!x) return;
       const s = selected(p); drag = { kind: 'items', paths: s.map((y) => y.path), dir: tabOf(p).path }; downOnSelected = false;
       e.dataTransfer.effectAllowed = 'copyMove'; e.dataTransfer.setData('text/plain', drag.paths.join('\n'));
+      e.dataTransfer.paths = drag.paths; // dnd.js zieht sie auch in andere Programme
       const ghost = h('div', { style: { position: 'fixed', top: '-100px', padding: '6px 12px', background: 'var(--ink)', color: 'var(--deep)', borderRadius: '3px' } }, s.length === 1 ? s[0].name : things(s.length));
       document.body.append(ghost); e.dataTransfer.setDragImage(ghost, -10, 10); setTimeout(() => ghost.remove());
     });

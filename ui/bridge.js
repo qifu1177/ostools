@@ -30,6 +30,7 @@
       unzip: (id, sources, dest) => call('files_unzip', { id, sources, dest }),
       trash: (paths) => call('files_trash', { paths }),
       open: (path) => call('files_open', { path }),
+      dragOut: (paths, moving) => call('files_drag', { paths, moving }),
       reveal: (path) => call('files_reveal', { path }),
       watch: (pane, dir) => call('files_watch', { pane, dir }),
       onTransfer: on('transfer'),

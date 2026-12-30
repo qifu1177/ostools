@@ -5,7 +5,8 @@
   const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
   const el = $('#view-api');
   const responses = new Map(); // je Anfrage: { busy } | { error } | Antwort; wird nicht gespeichert
-  // chosen merkt sich je Sammlung die Umgebung, damit ein Token nicht an die falsche API geht.
+  // Jede Umgebung gehört zu einer Sammlung (collection; null = für alle), chosen merkt sich je Sammlung die gewählte,
+  // damit ein Token nicht an die falsche API geht.
   let state = { items: [], current: null, envs: [], chosen: {}, closed: [] };
   const files = new WeakMap(); // je Formularzeile die gewählten Dateien; nach einem Neustart neu zu wählen
   const MAX_UPLOAD = 20 * 1024 * 1024;
@@ -17,15 +18,13 @@
   const blank = () => ({ id: crypto.randomUUID(), collection: '', group: '', name: '', method: 'GET', url: '', params: [], headers: [], body: '', multipart: false, form: [] });
   const label = (x) => x.name || x.url || tr('api.untitled');
   const collectionOf = () => current()?.collection ?? '';
-  const currentEnv = () => state.envs.find((e) => e.id === state.chosen[collectionOf()]);
+  const envsOf = (collection) => state.envs.filter((e) => e.collection == null || e.collection === collection);
+  const currentEnv = () => envsOf(collectionOf()).find((e) => e.id === state.chosen[collectionOf()]);
 
   const search = h('input', { type: 'search', oninput: () => renderList() });
   const list = h('div', { class: 'api-list' });
   const newButton = iconBtn('newFile', 'api.new', () => add(blank()), 'ib');
   const importButton = iconBtn('down', 'api.import', () => importSpec(), 'ib');
-  const envSelect = h('select', { onchange: (e) => { state.chosen[collectionOf()] = e.target.value; persist(); renderEditor(); } });
-  const editButton = iconBtn('rename', 'api.editEnv', () => { editing = !editing; renderEditor(); }, 'ib');
-  const envButton = iconBtn('plus', 'api.newEnv', () => newEnv(), 'ib');
   const main = h('section', { class: 'api-main' });
   const output = h('div', { class: 'api-response' });
   // Breite des linken Bereichs; wird mit dem Zustand gespeichert, Doppelklick stellt den Standard wieder her.
@@ -41,7 +40,7 @@
   grip.addEventListener('lostpointercapture', () => persist());
   grip.addEventListener('dblclick', () => { delete state.side; applySide(); persist(); });
   el.append(h('aside', { class: 'api-side' }, h('div', { class: 'api-bar' }, search, newButton, importButton),
-    h('div', { class: 'api-bar' }, envSelect, editButton, envButton), list), grip, main);
+    list), grip, main);
 
   // Zugeklappte Ordner des Baums merkt sich state.closed.
   const nodeKey = (...path) => JSON.stringify(path);
@@ -69,29 +68,71 @@
     editing = false;
     persist(); renderList(); renderEditor();
   }
-  function addEnv(name) {
-    const env = { id: crypto.randomUUID(), name, vars: [] };
+  function addEnv(name, collection) {
+    const env = { id: crypto.randomUUID(), name, collection, vars: [] };
     state.envs.push(env);
     return env;
   }
-  function newEnv() {
-    const env = addEnv(tr('api.env'));
+  // Der Editor zeigt die Umgebung der angeklickten Anfrage, deshalb wechselt er bei Bedarf zur API der Zeile.
+  function focusCollection(collection) {
+    if (collectionOf() === collection) return;
+    state.current = state.items.find((x) => x.collection === collection).id;
+    editing = false;
+  }
+  function newEnv(collection) {
+    focusCollection(collection);
+    const env = addEnv(tr('api.env'), collection);
     env.vars = [{ key: 'baseUrl', value: '' }, { key: 'token', value: '' }];
-    state.chosen[collectionOf()] = env.id;
+    state.chosen[collection] = env.id;
     editing = true;
-    persist(); renderEditor();
+    persist(); renderList(); renderEditor();
+  }
+  function editEnv(collection) {
+    focusCollection(collection);
+    editing = !editing;
+    persist(); renderList(); renderEditor();
   }
   async function removeEnv(env) {
     if (await ask({ title: tr('api.deleteEnvAsk', env.name), buttons: [{ label: tr('files.delete'), value: 'ok', kind: 'danger' }] }) !== 'ok') return;
     state.envs = state.envs.filter((e) => e !== env);
     editing = false;
-    persist(); renderEditor();
+    persist(); renderList(); renderEditor();
   }
-  function renderEnvs() {
-    const env = currentEnv();
-    envSelect.replaceChildren(h('option', { value: '' }, tr('api.noEnv')),
-      ...state.envs.map((e) => h('option', { value: e.id, selected: e === env }, e.name || tr('api.untitled'))));
-    editButton.disabled = !env;
+  // Die Ansicht folgt der Umgebung zur neuen API, sonst verschwände sie beim Umhängen aus dem Editor.
+  function assignEnv(env, collection) {
+    env.collection = collection;
+    if (collection != null) {
+      for (const c of Object.keys(state.chosen)) if (c !== collection && state.chosen[c] === env.id) delete state.chosen[c];
+      if (collectionOf() !== collection) {
+        const item = state.items.find((x) => x.collection === collection);
+        state.current = item.id;
+        reveal(item);
+      }
+    }
+    state.chosen[collectionOf()] = env.id;
+    persist(); renderList(); renderEditor();
+    $('.api-scope select', main)?.focus();
+  }
+  function scopePicker(env) {
+    const scopes = [null, ...new Set([...state.items.map((x) => x.collection), ...(env.collection == null ? [] : [env.collection])])];
+    return h('label', { class: 'api-bar api-scope' }, tr('api.envScope'),
+      h('select', { onchange: (e) => assignEnv(env, scopes[e.target.value]) },
+        scopes.map((c, i) => h('option', { value: i, selected: c === (env.collection ?? null) }, c === null ? tr('api.envAll') : c || tr('api.own')))));
+  }
+  // Die Zeile unter jeder API, mit der man ihre Umgebung wählt, bearbeitet und anlegt.
+  function envBar(collection) {
+    const envs = envsOf(collection);
+    const env = envs.find((e) => e.id === state.chosen[collection]);
+    const picker = h('select', { 'aria-label': tr('api.env'), onchange: (e) => {
+      state.chosen[collection] = e.target.value;
+      persist(); renderList(); renderEditor();
+      $$('.api-env', list).find((bar) => bar.dataset.collection === collection)?.firstChild.focus();
+    } }, h('option', { value: '' }, tr('api.noEnv')),
+    envs.map((e) => h('option', { value: e.id, selected: e === env }, e.name || tr('api.untitled'))));
+    const edit = iconBtn('rename', 'api.editEnv', () => editEnv(collection), 'ib');
+    edit.disabled = !env;
+    return h('div', { class: 'api-bar api-env', 'data-collection': collection }, picker, edit,
+      iconBtn('plus', 'api.newEnv', () => newEnv(collection), 'ib'));
   }
   async function remove(items, title) {
     if (await ask({ title, buttons: [{ label: tr('files.delete'), value: 'ok', kind: 'danger' }] }) !== 'ok') return;
@@ -115,7 +156,7 @@
       kids.push(h('div', { class: 'api-collection' }, folder(key, title, isOpen(key)),
         iconBtn('trash', 'api.deleteCollection', () => remove(state.items.filter((x) => x.collection === collection), tr('api.deleteCollectionAsk', title)))));
       if (!isOpen(key)) continue;
-      const branch = [];
+      const branch = [envBar(collection)];
       for (const group of new Set(mine.map((x) => x.group))) {
         const entries = mine.filter((x) => x.group === group);
         if (!group) { branch.push(...entries.map(entry)); continue; }
@@ -181,9 +222,10 @@
   }
 
   function renderVariables(env) {
-    const named = (obj, key, hint) => field(obj, key, { placeholder: tr(hint), 'aria-label': tr(hint), ...(obj === env && { class: 'api-name', oninput: (e) => { env.name = e.target.value; persist(); renderEnvs(); } }) });
+    const named = (obj, key, hint) => field(obj, key, { placeholder: tr(hint), 'aria-label': tr(hint), ...(obj === env && { class: 'api-name', oninput: (e) => { env.name = e.target.value; persist(); renderList(); } }) });
     main.replaceChildren(
       h('div', { class: 'api-bar' }, named(env, 'name', 'api.envName'), iconBtn('trash', 'api.deleteEnv', () => removeEnv(env), 'ib')),
+      scopePicker(env),
       h('p', { class: 'api-hint' }, tr('api.envHint')),
       h('div', { class: 'api-editor api-vars' },
         ...env.vars.map((row, i) => h('div', { class: 'api-pair api-var' }, named(row, 'key', 'api.key'), named(row, 'value', row.sealed && !row.value ? 'api.locked' : 'api.value'),
@@ -192,7 +234,6 @@
   }
 
   function renderEditor() {
-    renderEnvs();
     const env = currentEnv();
     if (editing && env) { renderVariables(env); return; }
     const item = current();
@@ -323,7 +364,8 @@
     state.items = state.items.filter((x) => x.collection !== collection).concat(items);
     // Eingetragene Werte wie das Token bleiben beim erneuten Import erhalten. Nur baseUrl folgt einem neuen Link,
     // aber bloß in der Umgebung der Sammlung: andere wie „Staging“ hat man selbst eingerichtet.
-    const env = state.envs.find((e) => e.id === state.chosen[collection]) ?? state.envs.find((e) => e.name === collection) ?? addEnv(collection);
+    const envs = envsOf(collection);
+    const env = envs.find((e) => e.id === state.chosen[collection]) ?? envs.find((e) => e.name === collection) ?? addEnv(collection, collection);
     for (const [key, value] of spec.variables) {
       const row = env.vars.find((v) => v.key === key);
       if (!row) env.vars.push({ key, value });
@@ -339,13 +381,23 @@
   function render() {
     search.placeholder = tr('api.search'); search.setAttribute('aria-label', tr('api.search'));
     setIcon(newButton, 'newFile', 'api.new'); setIcon(importButton, 'down', 'api.import');
-    setIcon(editButton, 'rename', 'api.editEnv'); setIcon(envButton, 'plus', 'api.newEnv');
-    envSelect.setAttribute('aria-label', tr('api.env'));
     renderList(); renderEditor();
+  }
+
+  // Ältere Stände kennen keine Zuordnung. Passt eine Umgebung zu genau einer Sammlung, gehört sie ihr;
+  // sonst bleibt sie für alle sichtbar, damit keine verschwindet.
+  function assignEnvs() {
+    for (const env of state.envs) {
+      if (env.collection !== undefined) continue;
+      const users = Object.keys(state.chosen).filter((c) => state.chosen[c] === env.id);
+      const named = !users.length && state.items.some((x) => x.collection === env.name);
+      env.collection = users.length === 1 ? users[0] : named ? env.name : null;
+    }
   }
 
   window.initApi = (stored) => {
     if (Array.isArray(stored?.items)) state = { items: stored.items, current: stored.current, envs: stored.envs ?? [], chosen: stored.chosen ?? {}, closed: stored.closed ?? [], side: stored.side };
+    assignEnvs();
     saved.api = state;
     applySide();
     render();

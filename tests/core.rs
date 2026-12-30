@@ -1505,3 +1505,12 @@ fn seite_ohne_beschreibung() {
     let url = http_site(&[("/", "<html><body>Hallo</body></html>")]);
     assert!(api::import(&url).unwrap_err().starts_with("err.api_spec"));
 }
+
+#[test]
+fn drag_paths_accepts_only_existing_absolute_paths() {
+    let here = env!("CARGO_MANIFEST_DIR").to_string();
+    assert_eq!(files::drag_paths(std::slice::from_ref(&here)).unwrap(), vec![PathBuf::from(&here)]);
+    assert!(files::drag_paths(&[]).is_err());
+    assert!(files::drag_paths(&["Cargo.toml".into()]).is_err());
+    assert!(files::drag_paths(&[here.clone(), format!("{here}/gibt-es-nicht")]).is_err());
+}

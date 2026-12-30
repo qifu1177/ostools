@@ -59,6 +59,7 @@ button > svg { display: block; width: 16px; height: 16px; margin: 0 auto; fill: 
 .api-side .api-bar { padding-bottom: 8px; gap: 4px; }
 .api-side input, .api-side select, .api-name, .api-url { flex: 1; min-width: 0; }
 .api-list { flex: 1; min-height: 0; overflow: auto; }
+.api-side .api-env { padding: 4px 6px; }
 .api-collection { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 6px 4px 10px; background: var(--shoal); }
 .api-folder span, .api-item span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .api-folder { display: flex; flex: none; align-items: center; gap: 4px; min-width: 0; height: 28px; padding: 0 6px; border: 0; border-radius: 0; background: none; font-weight: 650; text-align: left; }
