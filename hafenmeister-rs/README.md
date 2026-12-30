@@ -131,10 +131,12 @@ werden nicht gespeichert und sind nach einem Neustart erneut zu wählen.
 
 Grenzen: kein OAuth-Ablauf, Verweise nur innerhalb
 der Datei. Antworten werden nach 2 MB gekürzt, Anfragen nach 30 Sekunden abgebrochen.
-Anfragen und Variablen liegen in `zustand.json` im App-Datenordner. Die Werte der Variablen sind dort mit AES-256-GCM
-verschlüsselt; der Schlüssel liegt im System-Schlüsselbund (macOS Schlüsselbund, Windows-Anmeldeinformationen, unter
-Linux Secret Service). Ohne Zugriff darauf werden neue Werte nicht gespeichert. Direkt in URL, Header oder Body
-eingetragene Tokens bleiben unverschlüsselt, ebenso alles andere in der Datei.
+Anfragen und Variablen liegen in `zustand.json` im App-Datenordner. Die Werte der Variablen und der Header
+`Authorization` und `Proxy-Authorization` sind dort mit AES-256-GCM verschlüsselt; der Schlüssel liegt im
+System-Schlüsselbund (macOS Schlüsselbund, Windows-Anmeldeinformationen, unter Linux Secret Service). Header, die nur
+auf Variablen verweisen (`Bearer {{token}}`), bleiben lesbar. Ohne Zugriff auf den Schlüsselbund werden neue geheime
+Werte nicht gespeichert. Tokens in URL, Parametern, Body oder anderen Headern (etwa `X-API-Key` oder `Cookie`) bleiben
+unverschlüsselt, ebenso alles andere in der Datei.
 
 ## Vorschau
 

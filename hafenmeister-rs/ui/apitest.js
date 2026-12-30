@@ -108,9 +108,10 @@
   }
   // Wer etwas einträgt, will die Zeile auch senden.
   function pairField(row, key, hint) {
+    const shown = key === 'value' && row.sealed && !row.value ? 'api.locked' : hint;
     const input = h('input', {
-      spellcheck: 'false', placeholder: tr(hint), 'aria-label': tr(hint),
-      oninput: (e) => { row[key] = e.target.value; row.on = true; e.target.parentElement.firstChild.checked = true; persist(); },
+      spellcheck: 'false', placeholder: tr(shown), 'aria-label': tr(shown),
+      oninput: (e) => { row[key] = e.target.value; if (key === 'value') delete row.sealed; row.on = true; e.target.parentElement.firstChild.checked = true; persist(); },
     });
     input.value = row[key];
     return input;
@@ -237,6 +238,8 @@
       else for (const f of files.get(row)) { parts.push([key, f]); uploadSize += f.size; }
     }
     if (missing) { toast(tr('api.noValue', missing)); return; }
+    const locked = item.headers.find((p) => p.on && p.sealed && !p.value);
+    if (locked) { toast(`${locked.key}: ${tr('api.locked')}`); return; }
     const open = url.match(/\{[^{}/]*\}/);
     if (open) { toast(tr('api.fillPath', open[0])); return; }
     if (unchosen) { toast(tr('api.noFile', unchosen)); return; }

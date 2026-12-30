@@ -1158,3 +1158,36 @@ fn tokens_verschluesselt_speichern() {
     assert!(!secrets::seal(&mut changed, &serde_json::Value::Null, || None));
     assert_eq!(changed["api"]["envs"][0]["vars"][0]["value"], "");
 }
+
+#[test]
+fn authorization_header_stehen_verschluesselt_in_der_datei() {
+    let key = || Some([7u8; 32]);
+    let plain = serde_json::json!({"api":{"items":[{"id":"i","headers":[
+        {"on":true,"key":"Authorization","value":"Bearer geheim"},
+        {"on":false,"key":" authorization ","value":"Basic {{basic}}xyz"},
+        {"on":true,"key":"Proxy-Authorization","value":"Basic cHJveHk="},
+        {"on":true,"key":"Authorization","value":"Bearer {{token}}"},
+        {"on":true,"key":"Accept","value":"text/plain"}]}]}});
+    let mut stored = plain.clone();
+    assert!(secrets::seal(&mut stored, &serde_json::Value::Null, key));
+    let text = stored.to_string();
+    assert!(!["geheim", "xyz", "cHJveHk"].iter().any(|s| text.contains(s)), "{text}");
+    // Verweise auf Variablen und andere Header bleiben lesbar
+    assert!(text.contains("Bearer {{token}}") && text.contains("text/plain"), "{text}");
+
+    let mut loaded = stored.clone();
+    secrets::open(&mut loaded, key);
+    assert_eq!(loaded, plain);
+
+    let mut locked = stored.clone();
+    secrets::open(&mut locked, || None);
+    assert_eq!(locked["api"]["items"][0]["headers"][0]["value"], "");
+    assert!(secrets::seal(&mut locked, &stored, || None));
+    assert_eq!(locked, stored);
+
+    // Ohne Schlüssel: kein neuer Klartext, Verweise werden trotzdem gespeichert
+    let mut new = plain.clone();
+    assert!(!secrets::seal(&mut new, &serde_json::Value::Null, || None));
+    assert!(!new.to_string().contains("geheim"));
+    assert_eq!(new["api"]["items"][0]["headers"][3]["value"], "Bearer {{token}}");
+}

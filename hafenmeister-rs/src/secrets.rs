@@ -1,4 +1,4 @@
-//! Werte der API-Variablen (Tokens) stehen verschlüsselt in zustand.json; der Schlüssel liegt im System-Schlüsselbund.
+//! Werte der API-Variablen und Authorization-Header stehen verschlüsselt in zustand.json; der Schlüssel liegt im System-Schlüsselbund.
 use aes_gcm::aead::{Aead, AeadCore, KeyInit, OsRng};
 use aes_gcm::{Aes256Gcm, Nonce};
 use serde_json::{Map, Value};
@@ -37,39 +37,64 @@ fn decrypt(key: &Key, stored: &str) -> Option<String> {
     String::from_utf8(Aes256Gcm::new(key.into()).decrypt(Nonce::from_slice(nonce), data).ok()?).ok()
 }
 
-/// Ruft `f` mit der Umgebungs-ID und jeder Variablenzeile auf.
-fn each_var(state: &mut Value, mut f: impl FnMut(&Value, &mut Map<String, Value>)) {
-    let Some(envs) = state.pointer_mut("/api/envs").and_then(Value::as_array_mut) else { return };
-    for env in envs {
-        let id = env["id"].clone();
-        for row in env.get_mut("vars").and_then(Value::as_array_mut).into_iter().flatten() {
-            if let Some(row) = row.as_object_mut() {
-                f(&id, row);
+/// Listen unter /api mit geheimen Zeilen.
+const PLACES: [(&str, &str); 2] = [("envs", "vars"), ("items", "headers")];
+
+/// Ruft `f` für jede Variable und jeden Anmelde-Header auf, mit Liste, ID des Besitzers und Zeilennummer.
+fn each_secret(state: &mut Value, mut f: impl FnMut((&str, &str), &Value, usize, &mut Map<String, Value>)) {
+    for place in PLACES {
+        let Some(owners) = state.pointer_mut(&format!("/api/{}", place.0)).and_then(Value::as_array_mut) else { continue };
+        for owner in owners {
+            let id = owner["id"].clone();
+            for (i, row) in owner.get_mut(place.1).and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
+                let Some(row) = row.as_object_mut() else { continue };
+                let name = row.get("key").and_then(Value::as_str).unwrap_or_default().trim();
+                if place.1 == "vars" || ["authorization", "proxy-authorization"].iter().any(|h| name.eq_ignore_ascii_case(h)) {
+                    f(place, &id, i, row);
+                }
             }
         }
     }
 }
 
-fn previous(old: &Value, env: &Value, name: Option<&Value>) -> Value {
-    let envs = old.pointer("/api/envs").and_then(Value::as_array);
-    let vars = envs.into_iter().flatten().find(|e| &e["id"] == env).and_then(|e| e["vars"].as_array());
-    vars.into_iter().flatten().find(|v| v.get("key") == name).and_then(|v| v.get("value")).cloned().unwrap_or_else(|| "".into())
+/// Nur Verweise auf Variablen, höchstens mit dem Verfahren davor („Bearer {{token}}“)?
+fn only_references(value: &str) -> bool {
+    let mut rest = value;
+    let mut text = String::new();
+    while let Some((before, (_, after))) = rest.split_once("{{").and_then(|(before, more)| Some((before, more.split_once("}}")?))) {
+        text = text + before + " ";
+        rest = after;
+    }
+    text += rest;
+    text.split_whitespace().all(|word| ["bearer", "basic", "token", "apikey"].iter().any(|s| word.eq_ignore_ascii_case(s)))
+}
+
+/// Bisher gespeicherter Wert der Zeile, bevorzugt an derselben Stelle.
+fn previous(old: &Value, place: (&str, &str), owner: &Value, i: usize, name: Option<&Value>) -> Value {
+    let owners = old.pointer(&format!("/api/{}", place.0)).and_then(Value::as_array);
+    let rows = owners.into_iter().flatten().find(|o| &o["id"] == owner).and_then(|o| o[place.1].as_array());
+    rows.and_then(|rows| rows.get(i).filter(|r| r.get("key") == name).or_else(|| rows.iter().find(|r| r.get("key") == name)))
+        .and_then(|r| r.get("value"))
+        .cloned()
+        .unwrap_or_else(|| "".into())
 }
 
 /// Verschlüsselt vor dem Speichern. Ohne Schlüssel kommt kein neuer Klartext auf die Platte: Dort bleibt, was in
 /// `old` (dem bisherigen Inhalt) stand, und das Ergebnis ist false.
 pub fn seal(state: &mut Value, old: &Value, key: impl Fn() -> Option<Key>) -> bool {
     let mut complete = true;
-    each_var(state, |env, row| {
+    each_secret(state, |place, owner, i, row| {
         // Beim Laden nicht entschlüsselbar gewesen und seither nicht neu eingetragen
         let sealed = row.remove("sealed");
         let value = row.get("value").and_then(Value::as_str).unwrap_or_default();
         let stored = if value.is_empty() {
             sealed
+        } else if place.1 == "headers" && only_references(value) {
+            None
         } else {
             Some(key().and_then(|k| encrypt(&k, value)).map(Value::from).unwrap_or_else(|| {
                 complete = false;
-                previous(old, env, row.get("key"))
+                previous(old, place, owner, i, row.get("key"))
             }))
         };
         if let Some(stored) = stored {
@@ -82,7 +107,7 @@ pub fn seal(state: &mut Value, old: &Value, key: impl Fn() -> Option<Key>) -> bo
 /// Entschlüsselt nach dem Laden. Was sich nicht öffnen lässt, wandert nach `sealed` und bleibt so erhalten.
 /// Klartext aus früheren Versionen bleibt stehen und wird beim nächsten Speichern verschlüsselt.
 pub fn open(state: &mut Value, key: impl Fn() -> Option<Key>) {
-    each_var(state, |_, row| {
+    each_secret(state, |_, _, _, row| {
         let Some(stored) = row.get("value").and_then(Value::as_str).filter(|v| v.starts_with(PREFIX)).map(str::to_owned) else { return };
         let plain = key().and_then(|k| decrypt(&k, &stored));
         if plain.is_none() {
