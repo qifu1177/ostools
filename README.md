@@ -1,4 +1,4 @@
-# Hafenmeister (Rust)
+# Harbormaster (Rust)
 
 Desktop-Tool für Windows, macOS und Linux: Ports überwachen, Dateien in zwei Fenstern verwalten, mit Git arbeiten, HTTP-APIs testen und Passwörter verwalten.
 Neubau der Electron-App aus `../hafenmeister` mit Rust und [Tauri 2](https://tauri.app/).

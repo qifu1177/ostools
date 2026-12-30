@@ -274,10 +274,10 @@ const TEXTS = {
   'state.close_wait': ['Gegenstelle getrennt', 'Remote end closed', '对端已断开'],
   'state.syn_sent': ['Baut auf', 'Connecting', '连接中'],
   'protect.os': ['Gehört zum Betriebssystem', 'Part of the operating system', '属于操作系统'],
-  'protect.self': ['Das ist Hafenmeister selbst', 'This is Hafenmeister itself', '这是 Hafenmeister 自身'],
+  'protect.self': ['Das ist Harbormaster selbst', 'This is Harbormaster itself', '这是 Harbormaster 自身'],
 
   'err.protected_os': ['Gehört zum Betriebssystem und lässt sich hier nicht beenden.', 'Part of the operating system and cannot be ended here.', '属于操作系统，无法在此结束。'],
-  'err.protected_self': ['Das ist Hafenmeister selbst und lässt sich hier nicht beenden.', 'This is Hafenmeister itself and cannot be ended here.', '这是 Hafenmeister 自身，无法在此结束。'],
+  'err.protected_self': ['Das ist Harbormaster selbst und lässt sich hier nicht beenden.', 'This is Harbormaster itself and cannot be ended here.', '这是 Harbormaster 自身，无法在此结束。'],
   'err.no_answer': ['{0} antwortet nicht', '{0} is not responding', '{0} 无响应'],
   'err.output_unreadable': ['Ausgabe nicht lesbar', 'Output not readable', '无法读取输出'],
   'err.cmd_failed': ['{0} ist fehlgeschlagen.', '{0} failed.', '{0} 执行失败。'],

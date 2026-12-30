@@ -1,11 +1,11 @@
-use hafenmeister::api;
-use hafenmeister::archive::{self, Archived};
-use hafenmeister::files::{self, Clash, Conflict, Mode, TransferRequest, TransferResult};
-use hafenmeister::net::{self, EndRequest, ScanRequest};
-use hafenmeister::git::{self, Action, ResetMode, Target};
-use hafenmeister::preview;
-use hafenmeister::secrets;
-use hafenmeister::term;
+use harbormaster::api;
+use harbormaster::archive::{self, Archived};
+use harbormaster::files::{self, Clash, Conflict, Mode, TransferRequest, TransferResult};
+use harbormaster::net::{self, EndRequest, ScanRequest};
+use harbormaster::git::{self, Action, ResetMode, Target};
+use harbormaster::preview;
+use harbormaster::secrets;
+use harbormaster::term;
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
@@ -415,7 +415,7 @@ fn suche_folgt_keinen_verknuepften_ordnern() {
 
 #[test]
 fn neue_datei_ueberschreibt_nichts() {
-    let dir = std::env::temp_dir().join(format!("hafenmeister-mkfile-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("harbormaster-mkfile-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir(&dir).unwrap();
     let d = dir.to_string_lossy().into_owned();

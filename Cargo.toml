@@ -1,5 +1,5 @@
 [package]
-name = "hafenmeister"
+name = "harbormaster"
 version = "1.0.0"
 description = "Ports überwachen und Dateien in zwei Fenstern verwalten"
 edition = "2021"

@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use hafenmeister::{api, archive, files, git, msg, net, preview, secrets, term};
+use harbormaster::{api, archive, files, git, msg, net, preview, secrets, term};
 use notify::{RecursiveMode, Watcher};
 use serde::Serialize;
 use serde_json::Value;
@@ -378,21 +378,21 @@ fn menu(app: &AppHandle, lang: &str) -> tauri::Result<tauri::menu::Menu<tauri::W
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem as Item, Submenu};
     let [about, hide, others, quit, edit_title, undo, redo, cut, copy, paste, all] = match lang {
         "de" => [
-            "Über Hafenmeister", "Hafenmeister ausblenden", "Andere ausblenden", "Hafenmeister beenden",
+            "Über Harbormaster", "Harbormaster ausblenden", "Andere ausblenden", "Harbormaster beenden",
             "Bearbeiten", "Widerrufen", "Wiederholen", "Ausschneiden", "Kopieren", "Einsetzen", "Alles auswählen",
         ],
         "zh" => [
-            "关于 Hafenmeister", "隐藏 Hafenmeister", "隐藏其他", "退出 Hafenmeister",
+            "关于 Harbormaster", "隐藏 Harbormaster", "隐藏其他", "退出 Harbormaster",
             "编辑", "撤销", "重做", "剪切", "拷贝", "粘贴", "全选",
         ],
         _ => [
-            "About Hafenmeister", "Hide Hafenmeister", "Hide Others", "Quit Hafenmeister",
+            "About Harbormaster", "Hide Harbormaster", "Hide Others", "Quit Harbormaster",
             "Edit", "Undo", "Redo", "Cut", "Copy", "Paste", "Select All",
         ],
     };
     let own = Submenu::with_items(
         app,
-        "Hafenmeister",
+        "Harbormaster",
         true,
         &[
             &Item::about(app, Some(about), None)?,
@@ -500,5 +500,5 @@ fn main() {
             set_appearance
         ])
         .run(tauri::generate_context!())
-        .expect("Hafenmeister konnte nicht gestartet werden");
+        .expect("Harbormaster konnte nicht gestartet werden");
 }

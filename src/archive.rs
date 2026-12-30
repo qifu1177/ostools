@@ -65,7 +65,7 @@ impl<'a> Job<'a> {
 
 fn temp_path(dest: &Path) -> PathBuf {
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
-    dest.join(format!(".hafenmeister-{}-{stamp:x}.teil", std::process::id()))
+    dest.join(format!(".harbormaster-{}-{stamp:x}.teil", std::process::id()))
 }
 
 /// Der Name am Ziel; ist er belegt, mit angehängter Nummer.

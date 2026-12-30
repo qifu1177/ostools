@@ -63,7 +63,7 @@ fn fetch(req: &Request, limit: u64) -> Result<Raw, String> {
         .timeout_global(Some(Duration::from_secs(30)))
         // Zertifikate wie das System prüfen, damit auch firmeneigene gelten
         .tls_config(TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).build())
-        .user_agent("Hafenmeister")
+        .user_agent("Harbormaster")
         .build()
         .into();
     let mut builder = http::Request::builder().method(req.method.as_str()).uri(url);
