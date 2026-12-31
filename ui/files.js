@@ -59,8 +59,13 @@
     u.fwd = iconBtn('fwd', 'files.forward', () => history(p, 'fwd', 'back'));
     u.up = iconBtn('up', 'files.up', () => goUp(p));
     u.crumbs = h('div', { class: 'crumbs', 'data-i18n-title': 'files.crumbsHint', onclick: (e) => { if (e.target === u.crumbs) editPath(p); } });
-    u.places = h('select', { 'data-i18n-aria': 'files.choosePlace', onchange: () => { const v = u.places.value; u.places.value = ''; if (v) go(p, v); u.list.focus(); } });
-    u.where = h('div', { class: 'where' }, u.back, u.fwd, u.up, u.crumbs, iconBtn('reload', 'files.reload', () => load(p)), u.places);
+    u.places = h('select', { 'data-i18n-aria': 'files.choosePlace', onchange: () => {
+      const v = u.places.value; const fav = u.places.selectedOptions[0]?.parentElement.hasAttribute('data-favorites'); u.places.value = '';
+      if (v) { if (fav) openFavorite(p, v); else go(p, v); }
+      u.list.focus();
+    } });
+    u.star = iconBtn('star', 'files.favorite', () => favorites.toggle([tabOf(p).path]));
+    u.where = h('div', { class: 'where' }, u.back, u.fwd, u.up, u.crumbs, iconBtn('reload', 'files.reload', () => load(p)), u.star, u.places);
     u.rename = iconBtn('rename', 'files.rename', () => doRename(p), 'ib');
     u.trash = iconBtn('trash', 'files.delete', () => doTrash(p), 'ib');
     u.preview = iconBtn('eye', 'preview.titleKey', () => togglePreview(p), 'ib');
@@ -95,8 +100,28 @@
   }
 
   function fillPlaces(p) {
-    p.ui.places.replaceChildren(h('option', { value: '' }, tr('files.places')), ...[['files.folders', places.folders], ['files.drives', places.drives]]
-      .filter(([, l]) => l.length).map(([label, l]) => h('optgroup', { label: tr(label) }, l.map((f) => h('option', { value: f.path }, tr(f.name))))));
+    const group = (label, l, name, fav) => (l.length ? h('optgroup', { label: tr(label), 'data-favorites': fav }, l.map((f) => h('option', { value: f.path, title: f.path }, name(f)))) : null);
+    p.ui.places.replaceChildren(...[h('option', { value: '' }, tr('files.places')),
+      group('favorites.title', favorites.list(), (f) => f.name, true),
+      group('files.folders', places.folders, (f) => tr(f.name)),
+      group('files.drives', places.drives, (f) => tr(f.name))].filter(Boolean));
+  }
+  function paintStar(p) {
+    const on = favorites.has(tabOf(p).path);
+    setIcon(p.ui.star, 'star', on ? 'files.unfavorite' : 'files.favorite');
+    p.ui.star.setAttribute('aria-pressed', String(on));
+  }
+  // Ein Ordner wird geöffnet, eine Datei in ihrem Ordner gezeigt.
+  async function openFavorite(p, path) {
+    try { await api.files.list(path); go(p, path); } catch (e) {
+      const name = path.split(/[\\/]/).pop();
+      const dir = path.slice(0, -name.length - 1);
+      const data = await api.files.list(!dir || dir.endsWith(':') ? path.slice(0, -name.length) : dir).catch(() => null);
+      const x = data?.entries.find((y) => y.name === name && !y.dir);
+      if (!x) { showError(tr('files.cannotOpen', path), e); return; }
+      if (x.hidden && !showHidden) toggleHidden();
+      showInFolder(p, x);
+    }
   }
 
   function setFocus(i) {
@@ -357,6 +382,7 @@
     p.el.classList.toggle('tool', Boolean(t.tool));
     if (t.tool) { p.view = []; t.tool.attach(u.shell); buttons(); return; }
     u.shell.replaceChildren();
+    paintStar(p);
     u.back.disabled = !t.back.length; u.fwd.disabled = !t.fwd.length; u.up.disabled = !(d?.parent || t.error);
     u.crumbs.replaceChildren(h('div', { class: 'trail' }, (d?.crumbs || [{ name: t.path, path: t.path }]).map((c) => {
       const b = h('button', { class: c.name === '/' ? 'root' : '', onclick: () => go(p, c.path) }, c.name); dropZone(b, () => c.path); return b;
@@ -641,11 +667,12 @@
     const side = there.i ? 'Right' : 'Left';
     const blocked = preview.isOpen() || Boolean(tabOf(there).tool);
     const ctrl = (key) => `${tr('key.ctrl')}+${key}`;
+    const favorite = (paths) => ({ label: tr(paths.every(favorites.has) ? 'files.unfavorite' : 'files.favorite'), run: () => favorites.toggle(paths) });
     openMenu(e.clientX, e.clientY, x ? [
       { label: tr('files.open'), key: 'Enter', run: () => open(p, x) },
       ...(x.dir ? [{ label: tr('files.openNewTab'), run: () => addTab(p, x.path) }, { label: tr(`files.open${side}`), disabled: preview.isOpen(), run: () => addTab(there, x.path) }] : []),
       ...(searching(tabOf(p)) ? [{ label: tr('files.showInFolder'), run: () => showInFolder(p, x) }] : []),
-      { label: tr('files.reveal'), run: () => api.files.reveal(x.path) }, '-',
+      { label: tr('files.reveal'), run: () => api.files.reveal(x.path) }, favorite(s.map((y) => y.path)), '-',
       { label: tr(`files.copy${side}`), key: 'F5', disabled: blocked, run: () => send('copy') }, { label: tr(`files.move${side}`), key: 'F6', disabled: blocked, run: () => send('move') },
       { label: tr(`files.zip${side}`), disabled: blocked, run: () => archive('zip') },
       ...(s.every(isZip) ? [{ label: tr(`files.unzip${side}`), disabled: blocked, run: () => archive('unzip') }] : []), '-',
@@ -653,7 +680,7 @@
       { label: tr('files.copyPath'), run: () => { api.copyText(s.map((y) => y.path).join('\n')); toast(tr('files.pathCopied')); } }, '-',
       { label: tr('files.rename'), key: 'F2', disabled: s.length !== 1, run: () => doRename(p) }, { label: tr('files.delete'), key: tr('key.del'), run: () => doTrash(p) },
     ] : [
-      { label: tr('files.newFolder'), key: 'F7', run: () => doMkdir(p) }, { label: tr('files.newFile'), key: `${tr('key.shift')}+F4`, run: () => doMkfile(p) }, { label: tr('files.paste'), key: ctrl('V'), disabled: !clip, run: () => paste(p) }, '-',
+      { label: tr('files.newFolder'), key: 'F7', run: () => doMkdir(p) }, { label: tr('files.newFile'), key: `${tr('key.shift')}+F4`, run: () => doMkfile(p) }, { label: tr('files.paste'), key: ctrl('V'), disabled: !clip, run: () => paste(p) }, favorite([tabOf(p).path]), '-',
       { label: tr(showHidden ? 'files.hideDot' : 'files.showDot'), key: ctrl('H'), run: toggleHidden },
     ]);
   }
@@ -738,6 +765,7 @@
     canSave = true;
     // Vor dem nächsten await: Ein Speichern dazwischen darf die Passwörter nicht leeren.
     initPasswords(state?.passwords);
+    favorites.init(state?.favorites);
     places = await api.files.places().catch(() => places);
     const home = places.folders[0]?.path || places.drives[0]?.path || '/';
     initSettings(state?.settings);
@@ -761,6 +789,7 @@
     showView(['files', 'api', 'passwords', 'settings'].includes(state?.view) ? state.view : 'ports');
   }
   document.addEventListener('view', (e) => { if (e.detail === 'files' && started) { panes.forEach(rows); focusPane(panes[focus]); } });
+  document.addEventListener('favorites', () => { if (started) panes.forEach((p) => { fillPlaces(p); if (!tabOf(p).tool) paintStar(p); }); });
   document.addEventListener('lang', () => {
     if (!started) return;
     formats();

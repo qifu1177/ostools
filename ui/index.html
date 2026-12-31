@@ -99,6 +99,11 @@
     <label class="setting" id="idle-setting" hidden><span data-i18n="settings.idle">Tresor sperren nach Inaktivität</span>
       <select id="set-idle"></select>
     </label>
+    <div class="setting favorites"><span data-i18n="favorites.title">Favoriten</span>
+      <button type="button" id="favorite-add" data-i18n="favorites.add">Favorit hinzufügen</button>
+      <p id="favorite-empty" data-i18n="favorites.empty"></p>
+      <ul id="favorite-list"></ul>
+    </div>
   </div>
 </main>
 
@@ -110,6 +115,7 @@
 <script src="i18n.js"></script>
 <script src="common.js"></script>
 <script src="settings.js"></script>
+<script src="favorites.js"></script>
 <script src="ports.js"></script>
 <script src="find.js"></script>
 <script src="imageedit.js"></script>

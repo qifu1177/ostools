@@ -49,6 +49,13 @@ button > svg { display: block; width: 16px; height: 16px; margin: 0 auto; fill: 
 .settings h1 { margin: 0 0 16px; font-size: 20px; font-weight: 700; }
 .setting { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 0; border-top: 1px solid var(--shoal); }
 .setting select { min-width: 180px; }
+.favorites p { flex-basis: 100%; margin: 0; color: var(--ink-2); }
+.favorites ul { flex-basis: 100%; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.favorites li { display: flex; align-items: center; gap: 6px; }
+.favorites input { min-width: 0; }
+.fav-name { flex: 1; }
+.fav-path { flex: 2; }
+.where .icon[aria-pressed=true] svg { fill: currentColor; }
 
 /* API-Test */
 #view-api { flex-direction: row; }

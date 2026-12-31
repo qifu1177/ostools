@@ -29,6 +29,13 @@ Die Ansicht „Einstellungen“ bietet die Sprache (wie System, Deutsch, English
 (wie System, Hell, Dunkel). Die Wahl wirkt sofort und bleibt nach einem Neustart erhalten. Spricht das System
 keine der drei Sprachen, gilt Englisch.
 
+## Favoriten
+
+Der Stern in der Pfadleiste merkt den geöffneten Ordner als Favoriten, der Eintrag im Kontextmenü auch ausgewählte
+Dateien und Ordner. Die Favoriten stehen in der Auswahl „Orte“ beider Fenster; ein Ordner wird geöffnet, eine Datei in
+ihrem Ordner markiert. Unter „Einstellungen“ lassen sich Name und Pfad ändern, Einträge von Hand anlegen, sortieren und
+entfernen. Wird ein Ziel umbenannt oder verschoben, bleibt der alte Pfad stehen.
+
 ## Tasten im Bereich Dateien
 
 Die Breite der beiden Fenster lässt sich durch Ziehen an der mittleren Spalte ändern; ein Doppelklick dort
