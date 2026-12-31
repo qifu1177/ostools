@@ -184,6 +184,16 @@ auf Variablen verweisen (`Bearer {{token}}`), bleiben lesbar. Ohne Zugriff auf d
 Werte nicht gespeichert. Tokens, die direkt in der URL oder im Body stehen oder in Headern, Parametern und Formularfeldern mit anderen Namen, bleiben
 unverschlüsselt, ebenso alles andere in der Datei.
 
+## Web-Browser
+
+Der Menüpunkt „Web-Browser“ (Weltkugel) zeigt Webseiten in der App, mit Adresszeile, Zurück, Vor und Neu laden.
+Eine Eingabe ohne Schema gilt als Rechnername (`example.com` wird zu `https://`, `localhost:3000` zu `http://`), alles
+andere wird bei DuckDuckGo gesucht. Links, die ein neues Fenster verlangen, öffnen sich an derselben Stelle. Die zuletzt
+gezeigte Adresse steht im Klartext in `zustand.json` und wird beim nächsten Start wieder geöffnet.
+
+Die Seite läuft in einem eigenen Webview ohne Zugriff auf die Befehle der App; Kamera, Mikrofon und Standort werden
+abgelehnt. Es gibt keine Tabs, Lesezeichen oder Downloadverwaltung. Cookies verwaltet der Webview des Systems.
+
 ## Passwörter
 
 Der Menüpunkt „Passwörter“ (Schlüssel-Symbol) speichert Einträge mit Titel, Benutzername, Passwort, Adresse und Notiz,
@@ -244,6 +254,7 @@ die Ansicht, nicht Esc.
 - `ui/passwords.js`: Passwortverwaltung (Verschlüsselung in `src/secrets.rs`)
 - `src/preview.rs`: Text und Bilder lesen und speichern, Markdown in HTML wandeln (Bildeditor: `ui/imageedit.js`)
 - `src/api.rs`: HTTP-Anfragen senden, Swagger/OpenAPI einlesen (Oberfläche: `ui/apitest.js`)
+- `src/browser.rs`: Adresszeile und erlaubte Adressen des Web-Browsers (Oberfläche: `ui/browser.js`)
 - `src/term.rs`: Shell im Pseudoterminal (Oberfläche: `ui/terminal.js`)
 - `src/git.rs`: Git-Befehle aufrufen und auswerten (Oberfläche: `ui/git.js`)
 - `tests/core.rs`: Tests für `net`, `files`, `archive`, `preview`, `term`, `git` und `api`

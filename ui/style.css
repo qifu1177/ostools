@@ -108,6 +108,11 @@ button > svg { display: block; width: 16px; height: 16px; margin: 0 auto; fill: 
 .api-response pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .api-response > .api-body { flex: 1; min-height: 0; overflow: auto; padding: 8px 10px; background: var(--shallow); }
 
+/* Web-Browser */
+.browser-bar { flex: none; display: flex; align-items: center; gap: 4px; padding: 7px 8px; background: var(--shallow); border-bottom: 1px solid var(--coast); }
+.browser-bar input { flex: 1; min-width: 0; }
+#browser-host { flex: 1; min-height: 0; }
+
 /* Passwörter */
 #view-passwords { flex-direction: row; }
 .pw-form { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 12px 10px; max-width: 640px; }

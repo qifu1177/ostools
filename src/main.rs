@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use harbormaster::{api, archive, files, git, msg, net, preview, secrets, term};
+use harbormaster::{api, archive, browser, files, git, msg, net, preview, secrets, term};
 use notify::{RecursiveMode, Watcher};
 use serde::Serialize;
 use serde_json::Value;
@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::webview::{NewWindowResponse, PermissionResponse, WebviewBuilder};
+use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, WebviewUrl};
 
 #[derive(Default)]
 struct Jobs(Mutex<HashMap<String, Arc<AtomicBool>>>);
@@ -183,7 +184,7 @@ async fn files_trash(paths: Vec<String>) -> Result<Vec<String>, String> {
 }
 /// Natives Ziehen in andere Programme. Kehrt erst zurück, wenn losgelassen oder abgebrochen wurde.
 #[tauri::command]
-async fn files_drag(window: tauri::WebviewWindow, paths: Vec<String>, moving: bool) -> Result<(), String> {
+async fn files_drag(window: tauri::Window, paths: Vec<String>, moving: bool) -> Result<(), String> {
     let paths = files::drag_paths(&paths)?;
     let (tx, rx) = mpsc::channel();
     let target = window.clone();
@@ -367,6 +368,88 @@ async fn api_import(source: String) -> Result<api::Spec, String> {
     blocking(move || api::import(&source)).await
 }
 
+// Der Browser ist ein eigener Webview über der Oberfläche; viele Seiten lassen sich nicht in einen Rahmen einbetten.
+const BROWSER: &str = "browser";
+// Aus der ersten Adresse leitet Tauri ab, wer Antworten von asset:// lesen darf. `.invalid` gibt es nie.
+const BROWSER_START: &str = "http://browser.invalid/";
+
+/// Platz im Fenster in CSS-Pixeln.
+#[derive(serde::Deserialize)]
+struct Area {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+fn browser_error(e: tauri::Error) -> String {
+    msg("err.browser", &[&e.to_string()])
+}
+
+fn browser_create(app: &AppHandle, area: &Area) -> Result<tauri::Webview, String> {
+    let window = app.get_window("main").ok_or_else(|| msg("err.browser", &["main"]))?;
+    let start = BROWSER_START.parse().map_err(|_| msg("err.browser", &[BROWSER_START]))?;
+    let handle = app.clone();
+    let builder = WebviewBuilder::new(BROWSER, WebviewUrl::External(start))
+        .on_navigation(browser::allowed)
+        // Neue Fenster gibt es nicht, ihr Ziel öffnet sich im selben Rahmen.
+        .on_new_window(move |url, _| {
+            if browser::allowed(&url) {
+                let app = handle.clone();
+                std::thread::spawn(move || app.get_webview(BROWSER).map(|w| w.navigate(url)));
+            }
+            NewWindowResponse::Deny
+        })
+        // Kamera, Mikrofon, Standort usw. bleiben fremden Seiten verwehrt.
+        .on_permission_request(|_, _| PermissionResponse::Deny)
+        .disable_drag_drop_handler();
+    window.add_child(builder, LogicalPosition::new(area.x, area.y), LogicalSize::new(area.width, area.height)).map_err(browser_error)
+}
+
+/// Zeigt den Browser an der Stelle `area` und öffnet dabei `address`, falls angegeben.
+#[tauri::command]
+async fn browser_show(app: AppHandle, address: Option<String>, area: Area) -> Result<(), String> {
+    let url = address.as_deref().map(browser::address).transpose()?;
+    let webview = match app.get_webview(BROWSER) {
+        Some(webview) => webview,
+        None if url.is_some() => browser_create(&app, &area)?,
+        None => return Ok(()),
+    };
+    webview.set_position(LogicalPosition::new(area.x, area.y)).map_err(browser_error)?;
+    webview.set_size(LogicalSize::new(area.width, area.height)).map_err(browser_error)?;
+    if let Some(url) = url {
+        webview.navigate(url).map_err(browser_error)?;
+    }
+    webview.show().map_err(browser_error)
+}
+#[tauri::command]
+async fn browser_hide(app: AppHandle) -> Result<(), String> {
+    app.get_webview(BROWSER).map_or(Ok(()), |w| w.hide().map_err(browser_error))
+}
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Step {
+    Back,
+    Forward,
+    Reload,
+}
+#[tauri::command]
+async fn browser_step(app: AppHandle, step: Step) -> Result<(), String> {
+    let Some(webview) = app.get_webview(BROWSER) else { return Ok(()) };
+    match step {
+        Step::Back => webview.eval("history.back()"),
+        Step::Forward => webview.eval("history.forward()"),
+        Step::Reload => webview.reload(),
+    }
+    .map_err(browser_error)
+}
+/// Die Adresse der gezeigten Seite; None, solange es keine gibt.
+#[tauri::command]
+async fn browser_url(app: AppHandle) -> Option<String> {
+    let url = app.get_webview(BROWSER)?.url().ok()?;
+    (matches!(url.scheme(), "http" | "https") && url.as_str() != BROWSER_START).then(|| url.into())
+}
+
 #[tauri::command]
 fn clipboard_write(clip: State<'_, Clip>, text: String) -> Result<(), String> {
     let mut slot = lock(&clip.0);
@@ -519,7 +602,7 @@ fn set_appearance(app: AppHandle, lang: String, theme: String) -> Result<(), Str
 fn main() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(w) = app.get_webview_window("main") {
+            if let Some(w) = app.get_window("main") {
                 let _ = w.unminimize();
                 let _ = w.set_focus();
             }
@@ -530,13 +613,17 @@ fn main() {
         .manage(Terminals::default())
         .manage(Pages::default())
         .register_asynchronous_uri_scheme_protocol("preview", |context, request, responder| {
+            // Nur für die Vorschau der App, nicht für Seiten im Browser
+            if context.webview_label() != "main" {
+                return responder.respond(tauri::http::Response::new(Vec::new()));
+            }
             let app = context.app_handle().clone();
             std::thread::spawn(move || responder.respond(page_response(&app, request.uri().path())));
         });
     #[cfg(target_os = "macos")]
     let builder = builder.menu(|app| menu(app, "en")).on_menu_event(|app, event| {
         if event.id() == "quit" {
-            if let Some(w) = app.get_webview_window("main") {
+            if let Some(w) = app.get_window("main") {
                 let _ = w.set_focus();
                 let _ = w.close();
             }
@@ -582,6 +669,10 @@ fn main() {
             git_act,
             api_send,
             api_import,
+            browser_show,
+            browser_hide,
+            browser_step,
+            browser_url,
             clipboard_write,
             state_load,
             state_save,

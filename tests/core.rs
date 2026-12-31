@@ -1772,3 +1772,28 @@ fn preview_page_serves_only_its_folder() {
         assert!(preview::page_file(&page, "/link.txt").is_none());
     }
 }
+
+#[test]
+fn browser_adresszeile() {
+    let open = |input: &str| harbormaster::browser::address(input).map(|u| u.to_string());
+    assert_eq!(open(" example.com/a?b=1 ").unwrap(), "https://example.com/a?b=1");
+    assert_eq!(open("localhost:3000").unwrap(), "http://localhost:3000/");
+    assert_eq!(open("127.0.0.1/x").unwrap(), "http://127.0.0.1/x");
+    assert_eq!(open("nas:8080").unwrap(), "https://nas:8080/");
+    assert_eq!(open("http://example.com").unwrap(), "http://example.com/");
+    assert_eq!(open("rust tauri").unwrap(), "https://duckduckgo.com/?q=rust+tauri");
+    for bad in ["", "file:///etc/passwd", "tauri://localhost/", "http://tauri.localhost/"] {
+        assert!(open(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn browser_sperrt_die_protokolle_der_app() {
+    let allowed = |u: &str| harbormaster::browser::allowed(&url::Url::parse(u).unwrap());
+    for good in ["https://example.com/", "http://localhost:8080/", "about:blank", "data:text/plain,a"] {
+        assert!(allowed(good), "{good}");
+    }
+    for bad in ["tauri://localhost/", "asset://localhost/x", "preview://localhost/x", "ipc://localhost/x", "file:///x", "http://preview.localhost/x", "https://TAURI.localhost./"] {
+        assert!(!allowed(bad), "{bad}");
+    }
+}

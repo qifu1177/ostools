@@ -58,6 +58,12 @@
       send: (req) => call('api_send', { req }),
       import: (source) => call('api_import', { source }),
     },
+    browser: {
+      show: (address, area) => call('browser_show', { address, area }),
+      hide: () => call('browser_hide'),
+      step: (step) => call('browser_step', { step }),
+      url: () => call('browser_url'),
+    },
     preview: {
       allow: (path) => call('preview_allow', { path }),
       page: (path, html) => call('preview_page', { path, html }),
