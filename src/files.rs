@@ -282,7 +282,7 @@ pub fn search(input: &str, query: &str, regex: bool, content: bool, hidden: bool
             if cancel.load(Ordering::Relaxed) {
                 return Ok(out);
             }
-            if out.entries.len() > sent && last.map_or(true, |t| t.elapsed() >= SEARCH_BATCH) {
+            if out.entries.len() > sent && last.is_none_or(|t| t.elapsed() >= SEARCH_BATCH) {
                 on_hits(Found { entries: out.entries[sent..].to_vec() });
                 (sent, last) = (out.entries.len(), Some(Instant::now()));
             }

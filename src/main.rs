@@ -82,6 +82,7 @@ async fn files_list(path: String) -> Result<files::Listing, String> {
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // jedes Argument ist ein eigenes Feld des Aufrufs aus der Oberfläche
 async fn files_search(app: AppHandle, jobs: State<'_, Jobs>, id: String, path: String, query: String, regex: bool, content: bool, hidden: bool) -> Result<files::Matches, String> {
     let event_id = id.clone();
     job(jobs, id, move |cancel| {
