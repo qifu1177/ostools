@@ -3,14 +3,24 @@
   const api = window.api;
   const THEMES = ['system', 'light', 'dark'];
   const IDLE_MINUTES = [1, 5, 10, 15, 30, 60];
+  const SECTIONS = ['system', 'passwords', 'favorites'];
   const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
-  let settings = { language: 'system', theme: 'system', idle: 5 };
+  let settings = { language: 'system', theme: 'system', idle: 5, section: 'system' };
 
   function paintTheme() {
     const dark = settings.theme === 'dark' || (settings.theme === 'system' && systemDark.matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   }
+  // Navigation: immer genau ein Abschnitt sichtbar
+  function paintSection() {
+    $$('.settings-nav button').forEach((b) => {
+      const active = b.dataset.section === settings.section;
+      if (active) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+      $(`#settings-${b.dataset.section}`).hidden = !active;
+    });
+  }
   function paint() {
+    paintSection();
     setLanguage(settings.language);
     paintTheme();
     $('#set-language').value = settings.language;
@@ -20,10 +30,13 @@
   }
   // Menüleiste und Fensterrahmen gehören dem Backend.
   const native = () => api.setAppearance(lang, settings.theme).catch((e) => showError(tr('settings.nativeFailed'), e));
-  function change(patch) {
+  function store(patch) {
     settings = { ...settings, ...patch };
     saved.settings = settings;
-    save(); paint(); native();
+    save();
+  }
+  function change(patch) {
+    store(patch); paint(); native();
   }
 
   // Gespeicherte Werte übernehmen; Unbekanntes fällt auf „wie System“ zurück.
@@ -32,6 +45,7 @@
       language: LANGS.includes(stored?.language) ? stored.language : 'system',
       theme: THEMES.includes(stored?.theme) ? stored.theme : 'system',
       idle: IDLE_MINUTES.includes(stored?.idle) ? stored.idle : 5,
+      section: SECTIONS.includes(stored?.section) ? stored.section : 'system',
     };
     saved.settings = settings;
     paint(); native();
@@ -112,6 +126,10 @@
   accessButton.onclick = () => editAccess().catch((e) => showError(tr('access.label'), e));
   paintAccess();
   refreshAccess().catch(() => {});
+
+  $$('.settings-nav button').forEach((b) => {
+    b.onclick = () => { store({ section: b.dataset.section }); paintSection(); };
+  });
 
   $('#set-language').onchange = (e) => change({ language: e.target.value });
   $('#set-idle').onchange = (e) => change({ idle: Number(e.target.value) });

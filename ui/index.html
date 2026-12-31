@@ -73,37 +73,50 @@
 <main id="view-passwords" class="view" hidden></main>
 
 <main id="view-settings" class="view" hidden>
+  <nav class="settings-nav" aria-label="Einstellungen" data-i18n-aria="nav.settings">
+    <button type="button" data-section="system" aria-current="page" data-i18n="settings.sectionSystem">System</button>
+    <button type="button" data-section="passwords" data-i18n="settings.sectionPasswords">Passwortverwaltung</button>
+    <button type="button" data-section="favorites" data-i18n="favorites.title">Favoriten</button>
+  </nav>
   <div class="settings">
-    <h1 data-i18n="nav.settings">Einstellungen</h1>
-    <label class="setting"><span data-i18n="settings.language">Sprache</span>
-      <select id="set-language">
-        <option value="system" data-i18n="settings.system">Wie System</option>
-        <option value="de" lang="de">Deutsch</option>
-        <option value="en" lang="en">English</option>
-        <option value="zh" lang="zh-CN">简体中文</option>
-      </select>
-    </label>
-    <div class="setting"><span id="theme-label" data-i18n="settings.theme">Farbschema</span>
-      <div class="segment" id="set-theme" role="group" aria-labelledby="theme-label">
-        <button data-choice="system" class="ib" data-icon="monitor" data-i18n-title="settings.system" data-i18n-aria="settings.system"></button>
-        <button data-choice="light" class="ib" data-icon="sun" data-i18n-title="settings.light" data-i18n-aria="settings.light"></button>
-        <button data-choice="dark" class="ib" data-icon="moon" data-i18n-title="settings.dark" data-i18n-aria="settings.dark"></button>
+    <section id="settings-system">
+      <h1 data-i18n="settings.sectionSystem">System</h1>
+      <label class="setting"><span data-i18n="settings.language">Sprache</span>
+        <select id="set-language">
+          <option value="system" data-i18n="settings.system">Wie System</option>
+          <option value="de" lang="de">Deutsch</option>
+          <option value="en" lang="en">English</option>
+          <option value="zh" lang="zh-CN">简体中文</option>
+        </select>
+      </label>
+      <div class="setting"><span id="theme-label" data-i18n="settings.theme">Farbschema</span>
+        <div class="segment" id="set-theme" role="group" aria-labelledby="theme-label">
+          <button data-choice="system" class="ib" data-icon="monitor" data-i18n-title="settings.system" data-i18n-aria="settings.system"></button>
+          <button data-choice="light" class="ib" data-icon="sun" data-i18n-title="settings.light" data-i18n-aria="settings.light"></button>
+          <button data-choice="dark" class="ib" data-icon="moon" data-i18n-title="settings.dark" data-i18n-aria="settings.dark"></button>
+        </div>
       </div>
-    </div>
-    <div class="setting"><span data-i18n="access.label">Master-Passwort für die Passwortverwaltung</span>
-      <div class="pw-row">
-        <button type="button" id="set-access"></button>
-        <button type="button" id="remove-access" data-i18n="access.remove" hidden></button>
+    </section>
+    <section id="settings-passwords" hidden>
+      <h1 data-i18n="settings.sectionPasswords">Passwortverwaltung</h1>
+      <div class="setting"><span data-i18n="access.label">Master-Passwort für die Passwortverwaltung</span>
+        <div class="pw-row">
+          <button type="button" id="set-access"></button>
+          <button type="button" id="remove-access" data-i18n="access.remove" hidden></button>
+        </div>
       </div>
-    </div>
-    <label class="setting" id="idle-setting" hidden><span data-i18n="settings.idle">Tresor sperren nach Inaktivität</span>
-      <select id="set-idle"></select>
-    </label>
-    <div class="setting favorites"><span data-i18n="favorites.title">Favoriten</span>
-      <button type="button" id="favorite-add" data-i18n="favorites.add">Favorit hinzufügen</button>
-      <p id="favorite-empty" data-i18n="favorites.empty"></p>
-      <ul id="favorite-list"></ul>
-    </div>
+      <label class="setting" id="idle-setting" hidden><span data-i18n="settings.idle">Tresor sperren nach Inaktivität</span>
+        <select id="set-idle"></select>
+      </label>
+    </section>
+    <section id="settings-favorites" hidden>
+      <h1 data-i18n="favorites.title">Favoriten</h1>
+      <div class="setting favorites">
+        <button type="button" id="favorite-add" data-i18n="favorites.add">Favorit hinzufügen</button>
+        <p id="favorite-empty" data-i18n="favorites.empty"></p>
+        <ul id="favorite-list"></ul>
+      </div>
+    </section>
   </div>
 </main>
 

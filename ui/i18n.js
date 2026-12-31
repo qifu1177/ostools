@@ -46,6 +46,8 @@ const TEXTS = {
   'err.access_sealed': ['Mindestens ein Eintrag lässt sich nicht entschlüsseln. Erlaube den Zugriff auf den Schlüsselbund oder trage das Passwort neu ein.', 'At least one entry cannot be decrypted. Allow access to the keychain or enter its password again.', '至少有一个条目无法解密。请允许访问钥匙串，或重新输入该密码。'],
   'err.vault': ['Die Tresordatei ist beschädigt.', 'The vault file is damaged.', '保险库文件已损坏。'],
   'nav.settings': ['Einstellungen', 'Settings', '设置'],
+  'settings.sectionSystem': ['System', 'System', '系统'],
+  'settings.sectionPasswords': ['Passwortverwaltung', 'Password manager', '密码管理'],
   'settings.language': ['Sprache', 'Language', '语言'],
   'settings.theme': ['Farbschema', 'Theme', '主题'],
   'settings.system': ['Wie System', 'System', '跟随系统'],
