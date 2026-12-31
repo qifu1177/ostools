@@ -52,6 +52,7 @@
     }
 
     return {
+      kind: 'term',
       attach(parent) {
         if (el.parentNode === parent) return;
         parent.replaceChildren(el);

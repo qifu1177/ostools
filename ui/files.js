@@ -238,11 +238,13 @@
     const k = p.tabs.indexOf(act);
     switchTab(p, k >= 0 ? k : Math.min(i, p.tabs.length - 1), grab);
   }
+  // Nur Ordner-Tabs: Terminal und Git bleiben offen, damit nichts Laufendes oder Angefangenes verloren geht.
+  const closesWithOthers = (t, keep) => t !== keep && !t.tool;
   function closeOtherTabs(p, keep) {
-    const gone = p.tabs.filter((t) => t !== keep);
-    p.tabs = [keep];
+    const gone = p.tabs.filter((t) => closesWithOthers(t, keep));
+    p.tabs = p.tabs.filter((t) => !closesWithOthers(t, keep));
     gone.forEach((t) => { stopSearch(t); t.tool?.dispose(); });
-    switchTab(p, 0);
+    switchTab(p, p.tabs.indexOf(keep));
   }
   function switchTab(p, i, grab = true) { p.active = i; persist(); show(p); load(p); if (grab && currentView === 'files') focusPane(p); }
   function moveTab(from, index, to, at) {
@@ -268,7 +270,7 @@
         p.tabs.length > 1 || t.tool ? h('button', { class: 'close', 'aria-label': tr('files.closeTab', tabName(t)), title: tr('files.closeTabKey'), onclick: () => closeTab(p, i) }, '×') : null);
       el.addEventListener('contextmenu', (e) => {
         e.preventDefault();
-        openMenu(e.clientX, e.clientY, [{ label: tr('files.closeOtherTabs'), disabled: p.tabs.length === 1, run: () => closeOtherTabs(p, t) }]);
+        openMenu(e.clientX, e.clientY, [{ label: tr('files.closeOtherTabs'), disabled: !p.tabs.some((o) => closesWithOthers(o, t)), run: () => closeOtherTabs(p, t) }]);
       });
       el.addEventListener('dragstart', (e) => { drag = { kind: 'tab', pane: p, index: i }; e.dataTransfer.setData('text/plain', t.path); e.dataTransfer.effectAllowed = 'move'; e.stopPropagation(); });
       dropZone(el, () => (t.tool ? null : t.path), (d) => { const r = el.getBoundingClientRect(); moveTab(d.pane, d.index, p, d.x > r.left + r.width / 2 ? i + 1 : i); });
