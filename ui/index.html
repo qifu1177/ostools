@@ -72,12 +72,18 @@
 <main id="view-api" class="view" hidden></main>
 
 <main id="view-browser" class="view" hidden>
+  <div class="tabs">
+    <div class="tablist" id="browser-tabs" role="tablist"></div>
+    <button type="button" class="add" id="browser-add" data-i18n-title="files.newTabKey" data-i18n-aria="files.newTab">+</button>
+  </div>
   <form class="browser-bar" id="browser-bar">
     <button type="button" class="icon" data-step="back" data-icon="back" data-i18n-title="browser.back" data-i18n-aria="browser.back"></button>
     <button type="button" class="icon" data-step="forward" data-icon="fwd" data-i18n-title="browser.forward" data-i18n-aria="browser.forward"></button>
     <button type="button" class="icon" data-step="reload" data-icon="reload" data-i18n-title="browser.reload" data-i18n-aria="browser.reload"></button>
     <input id="browser-address" spellcheck="false" autocapitalize="off" autocomplete="off" data-i18n-placeholder="browser.address" data-i18n-aria="browser.address">
+    <button type="button" class="icon" id="browser-star" data-icon="star" data-i18n-title="browser.bookmark" data-i18n-aria="browser.bookmark"></button>
   </form>
+  <div class="bookmarks" id="browser-bookmarks" role="toolbar" data-i18n-aria="browser.bookmarks" hidden></div>
   <div id="browser-host"><p class="empty" data-i18n="browser.hint"></p></div>
 </main>
 

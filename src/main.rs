@@ -368,8 +368,8 @@ async fn api_import(source: String) -> Result<api::Spec, String> {
     blocking(move || api::import(&source)).await
 }
 
-// Der Browser ist ein eigener Webview über der Oberfläche; viele Seiten lassen sich nicht in einen Rahmen einbetten.
-const BROWSER: &str = "browser";
+// Jeder Browser-Tab ist ein eigener Webview über der Oberfläche; viele Seiten lassen sich nicht in einen Rahmen einbetten.
+const BROWSER: &str = "browser-";
 // Aus der ersten Adresse leitet Tauri ab, wer Antworten von asset:// lesen darf. `.invalid` gibt es nie.
 const BROWSER_START: &str = "http://browser.invalid/";
 
@@ -386,33 +386,55 @@ fn browser_error(e: tauri::Error) -> String {
     msg("err.browser", &[&e.to_string()])
 }
 
-fn browser_create(app: &AppHandle, area: &Area) -> Result<tauri::Webview, String> {
+fn browser_label(id: u32) -> String {
+    format!("{BROWSER}{id}")
+}
+
+#[derive(Clone, Serialize)]
+struct Title {
+    id: u32,
+    title: String,
+}
+
+fn browser_create(app: &AppHandle, id: u32, area: &Area) -> Result<tauri::Webview, String> {
     let window = app.get_window("main").ok_or_else(|| msg("err.browser", &["main"]))?;
     let start = BROWSER_START.parse().map_err(|_| msg("err.browser", &[BROWSER_START]))?;
-    let handle = app.clone();
-    let builder = WebviewBuilder::new(BROWSER, WebviewUrl::External(start))
+    let (opener, titles) = (app.clone(), app.clone());
+    let builder = WebviewBuilder::new(browser_label(id), WebviewUrl::External(start))
         .on_navigation(browser::allowed)
-        // Neue Fenster gibt es nicht, ihr Ziel öffnet sich im selben Rahmen.
+        // Neue Fenster gibt es nicht, die Oberfläche öffnet ihr Ziel als neuen Tab.
         .on_new_window(move |url, _| {
-            if browser::allowed(&url) {
-                let app = handle.clone();
-                std::thread::spawn(move || app.get_webview(BROWSER).map(|w| w.navigate(url)));
+            if matches!(url.scheme(), "http" | "https") && browser::allowed(&url) {
+                let _ = opener.emit_to("main", "browser-open", url.as_str());
             }
             NewWindowResponse::Deny
         })
+        .on_document_title_changed(move |_, title| drop(titles.emit_to("main", "browser-title", Title { id, title })))
         // Kamera, Mikrofon, Standort usw. bleiben fremden Seiten verwehrt.
         .on_permission_request(|_, _| PermissionResponse::Deny)
         .disable_drag_drop_handler();
     window.add_child(builder, LogicalPosition::new(area.x, area.y), LogicalSize::new(area.width, area.height)).map_err(browser_error)
 }
 
-/// Zeigt den Browser an der Stelle `area` und öffnet dabei `address`, falls angegeben.
+/// Verbirgt alle Tabs außer `keep`.
+fn browser_hide_others(app: &AppHandle, keep: Option<u32>) -> Result<(), String> {
+    let keep = keep.map(browser_label);
+    for (label, webview) in app.webviews() {
+        if label.starts_with(BROWSER) && keep.as_ref() != Some(&label) {
+            webview.hide().map_err(browser_error)?;
+        }
+    }
+    Ok(())
+}
+
+/// Zeigt den Tab `id` an der Stelle `area` und öffnet dabei `address`, falls angegeben.
 #[tauri::command]
-async fn browser_show(app: AppHandle, address: Option<String>, area: Area) -> Result<(), String> {
+async fn browser_show(app: AppHandle, id: u32, address: Option<String>, area: Area) -> Result<(), String> {
     let url = address.as_deref().map(browser::address).transpose()?;
-    let webview = match app.get_webview(BROWSER) {
+    browser_hide_others(&app, Some(id))?;
+    let webview = match app.get_webview(&browser_label(id)) {
         Some(webview) => webview,
-        None if url.is_some() => browser_create(&app, &area)?,
+        None if url.is_some() => browser_create(&app, id, &area)?,
         None => return Ok(()),
     };
     webview.set_position(LogicalPosition::new(area.x, area.y)).map_err(browser_error)?;
@@ -424,7 +446,11 @@ async fn browser_show(app: AppHandle, address: Option<String>, area: Area) -> Re
 }
 #[tauri::command]
 async fn browser_hide(app: AppHandle) -> Result<(), String> {
-    app.get_webview(BROWSER).map_or(Ok(()), |w| w.hide().map_err(browser_error))
+    browser_hide_others(&app, None)
+}
+#[tauri::command]
+async fn browser_close(app: AppHandle, id: u32) -> Result<(), String> {
+    app.get_webview(&browser_label(id)).map_or(Ok(()), |w| w.close().map_err(browser_error))
 }
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -434,8 +460,8 @@ enum Step {
     Reload,
 }
 #[tauri::command]
-async fn browser_step(app: AppHandle, step: Step) -> Result<(), String> {
-    let Some(webview) = app.get_webview(BROWSER) else { return Ok(()) };
+async fn browser_step(app: AppHandle, id: u32, step: Step) -> Result<(), String> {
+    let Some(webview) = app.get_webview(&browser_label(id)) else { return Ok(()) };
     match step {
         Step::Back => webview.eval("history.back()"),
         Step::Forward => webview.eval("history.forward()"),
@@ -443,10 +469,10 @@ async fn browser_step(app: AppHandle, step: Step) -> Result<(), String> {
     }
     .map_err(browser_error)
 }
-/// Die Adresse der gezeigten Seite; None, solange es keine gibt.
+/// Die Adresse der im Tab gezeigten Seite; None, solange es keine gibt.
 #[tauri::command]
-async fn browser_url(app: AppHandle) -> Option<String> {
-    let url = app.get_webview(BROWSER)?.url().ok()?;
+async fn browser_url(app: AppHandle, id: u32) -> Option<String> {
+    let url = app.get_webview(&browser_label(id))?.url().ok()?;
     (matches!(url.scheme(), "http" | "https") && url.as_str() != BROWSER_START).then(|| url.into())
 }
 
@@ -671,6 +697,7 @@ fn main() {
             api_import,
             browser_show,
             browser_hide,
+            browser_close,
             browser_step,
             browser_url,
             clipboard_write,

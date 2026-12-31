@@ -186,13 +186,21 @@ unverschlüsselt, ebenso alles andere in der Datei.
 
 ## Web-Browser
 
-Der Menüpunkt „Web-Browser“ (Weltkugel) zeigt Webseiten in der App, mit Adresszeile, Zurück, Vor und Neu laden.
-Eine Eingabe ohne Schema gilt als Rechnername (`example.com` wird zu `https://`, `localhost:3000` zu `http://`), alles
-andere wird bei DuckDuckGo gesucht. Links, die ein neues Fenster verlangen, öffnen sich an derselben Stelle. Die zuletzt
-gezeigte Adresse steht im Klartext in `zustand.json` und wird beim nächsten Start wieder geöffnet.
+Der Menüpunkt „Web-Browser“ (Weltkugel) zeigt Webseiten in der App, mit Tabs, Adresszeile, Zurück, Vor, Neu laden und
+Lesezeichen. Eine Eingabe ohne Schema gilt als Rechnername (`example.com` wird zu `https://`, `localhost:3000` zu
+`http://`), alles andere wird bei DuckDuckGo gesucht.
 
-Die Seite läuft in einem eigenen Webview ohne Zugriff auf die Befehle der App; Kamera, Mikrofon und Standort werden
-abgelehnt. Es gibt keine Tabs, Lesezeichen oder Downloadverwaltung. Cookies verwaltet der Webview des Systems.
+- **Tabs:** „+“ oder Cmd/Strg+T öffnet einen Tab, „×“, Mittelklick oder Cmd/Strg+W schließt ihn, Strg+Tab wechselt.
+  Links, die ein neues Fenster verlangen, öffnen sich als neuer Tab. Höchstens 20 Tabs.
+  Die Tasten wirken nicht, solange die Seite selbst den Tastaturfokus hat.
+- **Lesezeichen:** Der Stern neben der Adresse merkt sich die Seite oder entfernt sie wieder. Ein Klick in der Leiste
+  öffnet sie im aktuellen Tab, Mittelklick oder Cmd/Strg-Klick in einem neuen; per Rechtsklick lässt sie sich entfernen.
+
+Tabs und Lesezeichen (Adressen und Seitentitel) stehen im Klartext in `zustand.json`; die Tabs werden beim nächsten
+Start wieder geöffnet, jeder erst, wenn du ihn anwählst.
+
+Die Seiten laufen in eigenen Webviews ohne Zugriff auf die Befehle der App; Kamera, Mikrofon und Standort werden
+abgelehnt. Es gibt keine Downloadverwaltung. Cookies verwaltet der Webview des Systems.
 
 ## Passwörter
 

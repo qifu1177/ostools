@@ -59,10 +59,13 @@
       import: (source) => call('api_import', { source }),
     },
     browser: {
-      show: (address, area) => call('browser_show', { address, area }),
+      show: (id, address, area) => call('browser_show', { id, address, area }),
       hide: () => call('browser_hide'),
-      step: (step) => call('browser_step', { step }),
-      url: () => call('browser_url'),
+      close: (id) => call('browser_close', { id }),
+      step: (id, step) => call('browser_step', { id, step }),
+      url: (id) => call('browser_url', { id }),
+      onTitle: on('browser-title'),
+      onOpen: on('browser-open'),
     },
     preview: {
       allow: (path) => call('preview_allow', { path }),

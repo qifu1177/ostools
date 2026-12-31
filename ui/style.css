@@ -112,6 +112,9 @@ button > svg { display: block; width: 16px; height: 16px; margin: 0 auto; fill: 
 .browser-bar { flex: none; display: flex; align-items: center; gap: 4px; padding: 7px 8px; background: var(--shallow); border-bottom: 1px solid var(--coast); }
 .browser-bar input { flex: 1; min-width: 0; }
 #browser-host { flex: 1; min-height: 0; }
+.browser-bar .icon[aria-pressed=true] svg { fill: currentColor; }
+.bookmarks { flex: none; display: flex; gap: 2px; padding: 3px 8px; overflow: auto hidden; background: var(--shallow); border-bottom: 1px solid var(--coast); }
+.bookmarks button { flex: none; max-width: 180px; height: 24px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; border-color: transparent; background: none; }
 
 /* Passwörter */
 #view-passwords { flex-direction: row; }
