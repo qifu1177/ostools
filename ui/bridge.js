@@ -76,6 +76,8 @@
       write: (path, text, crlf, expected) => call('preview_write', { path, text, crlf, expected }),
       markdown: (text) => call('preview_markdown', { text }),
       docx: (path) => call('preview_docx', { path }),
+      docxOpen: (path) => call('preview_docx_open', { path }),
+      docxSave: (path, blocks, expected) => call('preview_docx_save', { path, blocks, expected }),
       // Bilder gehen roh über die Brücke: davor der Änderungszeitpunkt bzw. die Angaben zum Ziel.
       readImage: async (path) => {
         const data = await call('preview_read_image', { path });

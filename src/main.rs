@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use harbormaster::{api, archive, browser, docx, files, git, msg, net, preview, secrets, term};
+use harbormaster::{api, archive, browser, docx, docx_edit, files, git, msg, net, preview, secrets, term};
 use notify::{RecursiveMode, Watcher};
 use serde::Serialize;
 use serde_json::Value;
@@ -269,6 +269,14 @@ async fn preview_write_image(request: tauri::ipc::Request<'_>) -> Result<preview
 #[tauri::command]
 async fn preview_docx(path: String) -> Result<String, String> {
     blocking(move || docx::to_html(&path)).await
+}
+#[tauri::command]
+async fn preview_docx_open(path: String) -> Result<docx_edit::Opened, String> {
+    blocking(move || docx_edit::open(&path)).await
+}
+#[tauri::command]
+async fn preview_docx_save(path: String, blocks: Vec<docx_edit::Block>, expected: f64) -> Result<preview::Saved, String> {
+    blocking(move || docx_edit::save(&path, &blocks, expected)).await
 }
 #[tauri::command]
 async fn preview_markdown(text: String) -> Result<String, String> {
@@ -689,6 +697,8 @@ fn main() {
             preview_write_image,
             preview_markdown,
             preview_docx,
+            preview_docx_open,
+            preview_docx_save,
             term_open,
             term_write,
             term_resize,

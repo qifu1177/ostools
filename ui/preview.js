@@ -1,5 +1,5 @@
 'use strict';
-// Vorschau anstelle eines der beiden Fenster: Bild, Video, PDF, Word (nur lesen), Markdown, HTML und Text (PNG, JPEG, Markdown, HTML und Text bearbeitbar).
+// Vorschau anstelle eines der beiden Fenster: Bild, Video, PDF, Word, Markdown, HTML und Text (PNG, JPEG, Word, Markdown, HTML und Text bearbeitbar).
 (() => {
   const api = window.api;
   const KINDS = {
@@ -27,7 +27,8 @@
   let latest = null;    // zuletzt ausgewählter Eintrag
   let doc = null;       // { text, crlf, mtime } bei Text und Markdown, { mtime } beim Bearbeiten eines Bilds
   let picture = null;   // Bildeditor
-  let editing = false;  // Markdown, HTML: Quelltext statt Ansicht; Bild: Editor statt Anzeige
+  let word = null;      // Word-Editor
+  let editing = false;  // Markdown, HTML: Quelltext statt Ansicht; Bild, Word: Editor statt Anzeige
   let saving = false;
   let token = 0;
   let pages = 0;
@@ -51,17 +52,18 @@
   el.replaceChildren(head, find.bar, ui.hint, ui.body);
   translate(el);
 
-  const dirty = () => (picture ? picture.dirty() : doc !== null && doc.text !== undefined && ui.area.value !== doc.text);
+  const dirty = () => (picture || word ? (picture ?? word).dirty() : doc !== null && doc.text !== undefined && ui.area.value !== doc.text);
   const say = (node, key) => { node.dataset.i18n = key; node.textContent = key ? tr(key) : ''; };
   const message = (key) => { const p = h('p', { class: 'empty' }); say(p, key); ui.body.replaceChildren(p); find.refresh(); };
 
   function status() {
     const changed = dirty();
     if (picture) picture.el.inert = saving;
+    if (word) word.el.inert = saving;
     ui.name.textContent = file?.name ?? tr('preview.title');
     ui.name.title = file?.path ?? '';
     ui.copy.hidden = !file || kindOf(file.name) !== 'image';
-    ui.mode.hidden = !file || !(imageType(file.name) || (doc && RENDERED.includes(kindOf(file.name))));
+    ui.mode.hidden = !file || !(imageType(file.name) || kindOf(file.name) === 'docx' || (doc && RENDERED.includes(kindOf(file.name))));
     setIcon(ui.mode, editing ? 'eye' : 'rename', editing ? 'preview.render' : 'preview.edit');
     ui.save.hidden = ui.discard.hidden = !doc;
     ui.save.disabled = ui.discard.disabled = !changed || saving;
@@ -124,6 +126,16 @@
     status();
   }
 
+  async function editWord(mine) {
+    const opened = await api.preview.docxOpen(file.path);
+    if (mine !== token) return;
+    word = createDocxEditor(opened.html, () => status());
+    doc = { mtime: opened.mtime };
+    ui.body.replaceChildren(word.el);
+    find.refresh();
+    status();
+  }
+
   function media(kind, src) {
     const failed = () => message('preview.mediaFailed');
     if (kind === 'image') return h('img', { src, alt: file.name, onerror: failed });
@@ -133,7 +145,7 @@
 
   async function load(next) {
     const mine = ++token;
-    file = next; doc = null; picture = null;
+    file = next; doc = null; picture = null; word = null;
     status();
     if (!next) { message('preview.none'); return; }
     message('preview.loading');
@@ -146,6 +158,8 @@
         doc = { ...read, text: ui.area.value };
         ui.area.scrollTop = 0;
         await render();
+      } else if (kind === 'docx' && editing) {
+        await editWord(mine);
       } else if (kind === 'docx') {
         const html = await api.preview.docx(next.path);
         if (mine !== token) return;
@@ -196,9 +210,11 @@
     const { path } = file;
     try {
       const image = picture ? await picture.encode() : null;
+      const blocks = word?.blocks();
       const put = image
         ? (expected) => api.preview.writeImage(path, image.bytes, expected)
-        : (expected) => api.preview.write(path, text, doc.crlf, expected);
+        : blocks ? (expected) => api.preview.docxSave(path, blocks, expected)
+          : (expected) => api.preview.write(path, text, doc.crlf, expected);
       const done = await write(put, doc.mtime);
       if (!done) return false;
       image?.commit();
@@ -207,6 +223,13 @@
       file = { ...file, mtime: done.mtime, size: done.size };
       if (same) latest = file;
       toast(tr('preview.saved', file.name));
+      // Die Nummern der Absätze gelten nur für den gelesenen Stand: neu lesen.
+      if (blocks) {
+        const top = $('.docx-page', ui.body).scrollTop;
+        await load(file);
+        const view = $('.docx-page', ui.body);
+        if (view) view.scrollTop = top;
+      }
       return !dirty();
     } catch (e) {
       showError(tr('preview.saveFailed'), e);
@@ -217,9 +240,9 @@
   }
 
   function discard() {
-    if (!picture) ui.area.value = doc.text;
+    if (!picture && !word) ui.area.value = doc.text;
     // Neu lesen: Die Datei kann sich inzwischen geändert haben oder die Auswahl gewechselt sein.
-    if (picture || latest?.path !== file.path) editing = false;
+    if (picture || word || latest?.path !== file.path) editing = false;
     load(latest);
   }
 
@@ -253,11 +276,11 @@
     async close() {
       if (!(await leave())) return false;
       setFull(false); find.close();
-      isOpen = false; el.hidden = true; token++; file = null; doc = null; picture = null; latest = null;
+      isOpen = false; el.hidden = true; token++; file = null; doc = null; picture = null; word = null; latest = null;
       ui.body.replaceChildren();
       return true;
     },
-    focus() { (ui.body.querySelector('textarea, .markdown, canvas, video, iframe') ?? ui.save).focus(); },
+    focus() { (ui.body.querySelector('textarea, .markdown, .docx-p[contenteditable], canvas, video, iframe') ?? ui.save).focus(); },
   };
 
   // Läuft vor dem Tastaturkürzel-Handler in files.js (Skriptreihenfolge).

@@ -237,9 +237,16 @@ Bildformate werden nur angezeigt. Bei jedem Bild kopiert ein Knopf in der Kopfze
 ist das Übertragen ins andere Fenster gesperrt. Welche Bild- und Videoformate laufen, hängt vom Webview des
 Systems ab; unter Linux zeigt WebKitGTK keine PDFs an.
 
-Word-Dateien (.docx) werden nur angezeigt, nicht bearbeitet: Überschriften, Absätze, Listen, Tabellen, einfache
-Zeichenformate und Bilder (PNG, JPEG, GIF). Seitenlayout, Kopf- und Fußzeilen, Fußnoten, Farben und Schriften fehlen;
-die Lupe sucht wie in der Markdown-Ansicht. Das ältere Format `.doc` wird nicht unterstützt.
+Word-Dateien (.docx) werden angezeigt und lassen sich mit „Bearbeiten“ ändern. Die Ansicht zeigt Überschriften, Absätze,
+Listen, Tabellen, einfache Zeichenformate und Bilder (PNG, JPEG, GIF); die Lupe sucht dort wie in der Markdown-Ansicht.
+Der Editor kann Text ändern, fett, kursiv und unterstrichen setzen, Absätze anlegen und löschen (auch in Tabellenzellen)
+sowie Text, Überschrift 1–3, Aufzählung und Nummerierung wählen, mit Rückgängig und Wiederholen. Eingefügt wird nur
+reiner Text. Eine Suche gibt es im Editor nicht.
+
+Beim Speichern werden nur geänderte Absätze neu geschrieben; Seitenlayout, Kopf- und Fußzeilen, Schriften, Farben und
+das übrige Dokument bleiben erhalten. Absätze mit Bildern, Links, Feldern, Fußnoten, Kommentaren, Änderungsverfolgung
+oder Abschnittswechseln sind gesperrt (grauer Balken), ebenso Inhaltssteuerelemente wie manche Inhaltsverzeichnisse.
+Wurde die Datei inzwischen geändert, wird nicht gespeichert. Das ältere Format `.doc` wird nicht unterstützt.
 
 HTML wird als Seite gezeigt, „Bearbeiten“ wechselt zum Quelltext. JavaScript läuft, auch aus dem Internet geladenes;
 die Seite kommt dabei weder an die App noch kann sie den Inhalt von Dateien per `fetch` lesen. Deshalb stehen
@@ -266,6 +273,7 @@ die Ansicht, nicht Esc.
 - `ui/passwords.js`: Passwortverwaltung (Verschlüsselung in `src/secrets.rs`)
 - `src/preview.rs`: Text und Bilder lesen und speichern, Markdown in HTML wandeln (Bildeditor: `ui/imageedit.js`)
 - `src/docx.rs`: Word-Dateien für die Vorschau in HTML wandeln
+- `src/docx_edit.rs`: Word-Dateien bearbeiten und speichern (Editor: `ui/docxedit.js`)
 - `src/api.rs`: HTTP-Anfragen senden, Swagger/OpenAPI einlesen (Oberfläche: `ui/apitest.js`)
 - `src/browser.rs`: Adresszeile und erlaubte Adressen des Web-Browsers (Oberfläche: `ui/browser.js`)
 - `src/term.rs`: Shell im Pseudoterminal (Oberfläche: `ui/terminal.js`)

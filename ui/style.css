@@ -427,3 +427,37 @@ mark.find-hit.current { outline: 2px solid var(--mark); }
 .git-commit-bar .check { margin-right: auto; }
 .git-revs:focus-visible, .git-files:focus-visible, .git-diff:focus-visible { outline-offset: -2px; }
 dialog p { white-space: pre-wrap; }
+
+/* Word-Editor in der Vorschau */
+.docx-edit { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.docx-bar { flex: none; display: flex; gap: 4px; padding: 4px 8px; }
+.docx-bar .fmt-b { font-weight: 700; }
+.docx-bar .fmt-i { font-style: italic; }
+.docx-bar .fmt-u { text-decoration: underline; }
+.docx-page { flex: 1; overflow: auto; padding: 8px 16px 40px; overflow-wrap: anywhere; counter-reset: docx-ol; }
+.docx-p { position: relative; min-height: 1.5em; margin: 0 0 6px; padding: 0 2px; white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
+.docx-p:hover:not(.locked) { background: var(--shallow); }
+.docx-p.locked { color: var(--ink-2); border-left: 3px solid var(--coast); padding-left: 6px; }
+.docx-p img { max-width: 100%; }
+.docx-p[data-kind=h1] { font-size: 1.7em; font-weight: 700; }
+.docx-p[data-kind=h2] { font-size: 1.4em; font-weight: 700; }
+.docx-p[data-kind=h3] { font-size: 1.2em; font-weight: 700; }
+.docx-p[data-kind=h4], .docx-p[data-kind=h5], .docx-p[data-kind=h6] { font-weight: 700; }
+.docx-p[data-kind=ul], .docx-p[data-kind=ol] { margin-left: 2em; }
+.docx-p[data-kind=ul]::before, .docx-p[data-kind=ol]::before { position: absolute; right: 100%; margin-right: 4px; }
+.docx-p[data-kind=ul]::before { content: '•'; }
+.docx-p[data-kind=ol] { counter-increment: docx-ol; }
+.docx-p[data-kind=ol]::before { content: counter(docx-ol) '.'; }
+.docx-p[data-kind=p], .docx-p[data-kind^=h] { counter-reset: docx-ol; }
+.docx-p[data-level='1']:not([data-kind=p]) { margin-left: 4em; }
+.docx-p[data-level='2']:not([data-kind=p]) { margin-left: 6em; }
+.docx-p[data-level='3']:not([data-kind=p]) { margin-left: 8em; }
+.docx-p span[data-f*=b] { font-weight: 700; }
+.docx-p span[data-f*=i] { font-style: italic; }
+.docx-p span[data-f*=u] { text-decoration: underline; }
+.docx-p span.strike { text-decoration: line-through; }
+.docx-p span[data-f*=u].strike { text-decoration: underline line-through; }
+.docx-p span.sup { vertical-align: super; font-size: .75em; }
+.docx-p span.sub { vertical-align: sub; font-size: .75em; }
+.docx-page table { width: auto; table-layout: auto; border-collapse: collapse; margin-bottom: 8px; }
+.docx-page td { position: static; height: auto; min-width: 3em; padding: 4px 10px; border: 1px solid var(--coast); white-space: normal; box-shadow: none; color: var(--ink); vertical-align: top; }

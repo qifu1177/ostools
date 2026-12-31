@@ -1,4 +1,4 @@
-//! Vorschau für Word-Dateien (.docx): wandelt Text, Listen, Tabellen und Bilder in HTML, nur zum Lesen.
+//! Vorschau für Word-Dateien (.docx): wandelt Text, Listen, Tabellen und Bilder in HTML, zum Lesen. Bearbeitet wird in docx_edit.rs.
 use crate::msg;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use roxmltree::{Document, Node, ParsingOptions};
@@ -16,12 +16,12 @@ const MAX_NODES: u32 = 500_000;
 /// Tiefer verschachtelte Inhalte werden ausgelassen, sonst läuft der Stapel über.
 const MAX_DEPTH: usize = 64;
 
-fn invalid() -> String {
+pub(crate) fn invalid() -> String {
     msg("err.not_docx", &[])
 }
 
 /// Liest einen Teil des Archivs; None, wenn es ihn nicht gibt. Die Grenze gilt für die entpackten Daten.
-fn part(zip: &mut ZipArchive<File>, name: &str, max: u64) -> Result<Option<Vec<u8>>, String> {
+pub(crate) fn part(zip: &mut ZipArchive<File>, name: &str, max: u64) -> Result<Option<Vec<u8>>, String> {
     let entry = match zip.by_name(name) {
         Ok(entry) => entry,
         Err(ZipError::FileNotFound) => return Ok(None),
@@ -35,38 +35,38 @@ fn part(zip: &mut ZipArchive<File>, name: &str, max: u64) -> Result<Option<Vec<u
     Ok(Some(out))
 }
 
-fn xml(zip: &mut ZipArchive<File>, name: &str) -> Result<Option<String>, String> {
+pub(crate) fn xml(zip: &mut ZipArchive<File>, name: &str) -> Result<Option<String>, String> {
     part(zip, name, MAX_XML)?.map(|bytes| String::from_utf8(bytes).map_err(|_| invalid())).transpose()
 }
 
-fn parse(source: &str) -> Result<Document<'_>, String> {
+pub(crate) fn parse(source: &str) -> Result<Document<'_>, String> {
     let options = ParsingOptions { nodes_limit: MAX_NODES, ..ParsingOptions::default() };
     Document::parse_with_options(source, options).map_err(|_| invalid())
 }
 
 // Word schreibt Elemente und Attribute mit Namensraum; hier genügt der Name dahinter.
-fn is(node: Node, name: &str) -> bool {
+pub(crate) fn is(node: Node, name: &str) -> bool {
     node.is_element() && node.tag_name().name() == name
 }
 
-fn attr<'a>(node: Node<'a, '_>, name: &str) -> Option<&'a str> {
+pub(crate) fn attr<'a>(node: Node<'a, '_>, name: &str) -> Option<&'a str> {
     node.attributes().find(|a| a.name() == name).map(|a| a.value())
 }
 
-fn child<'a, 'i>(node: Node<'a, 'i>, name: &str) -> Option<Node<'a, 'i>> {
+pub(crate) fn child<'a, 'i>(node: Node<'a, 'i>, name: &str) -> Option<Node<'a, 'i>> {
     node.children().find(|c| is(*c, name))
 }
 
-fn val<'a>(node: Node<'a, '_>, name: &str) -> Option<&'a str> {
+pub(crate) fn val<'a>(node: Node<'a, '_>, name: &str) -> Option<&'a str> {
     child(node, name).and_then(|c| attr(c, "val"))
 }
 
 /// Schalter wie <w:b/> gelten, außer sie sind ausdrücklich abgeschaltet.
-fn on(props: Node, name: &str) -> bool {
+pub(crate) fn on(props: Node, name: &str) -> bool {
     child(props, name).is_some_and(|c| !matches!(attr(c, "val"), Some("0" | "false" | "none")))
 }
 
-fn escape(text: &str, out: &mut String) {
+pub(crate) fn escape(text: &str, out: &mut String) {
     for c in text.chars() {
         match c {
             '&' => out.push_str("&amp;"),
@@ -79,12 +79,12 @@ fn escape(text: &str, out: &mut String) {
 }
 
 #[derive(Default, Clone)]
-struct Style {
-    heading: Option<u8>,
-    list: Option<(String, usize)>,
+pub(crate) struct Style {
+    pub(crate) heading: Option<u8>,
+    pub(crate) list: Option<(String, usize)>,
 }
 
-fn list_of(props: Node) -> Option<(String, usize)> {
+pub(crate) fn list_of(props: Node) -> Option<(String, usize)> {
     let num = child(props, "numPr")?;
     let id = val(num, "numId")?;
     let level = val(num, "ilvl").and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -92,7 +92,7 @@ fn list_of(props: Node) -> Option<(String, usize)> {
 }
 
 /// Die Kennung einer Formatvorlage hängt von der Sprache ab, ihr Name ("heading 1") nicht.
-fn styles(doc: &Document) -> HashMap<String, Style> {
+pub(crate) fn styles(doc: &Document) -> HashMap<String, Style> {
     let entry = |style: Node| {
         let name = val(style, "name").unwrap_or("").to_ascii_lowercase();
         let heading = match name.as_str() {
@@ -106,7 +106,7 @@ fn styles(doc: &Document) -> HashMap<String, Style> {
 }
 
 /// (numId, Ebene) → nummeriert statt Aufzählungszeichen.
-fn numbering(doc: &Document) -> HashMap<(String, usize), bool> {
+pub(crate) fn numbering(doc: &Document) -> HashMap<(String, usize), bool> {
     let root = doc.root_element();
     let abstracts: HashMap<&str, Node> = root.children().filter(|n| is(*n, "abstractNum")).filter_map(|n| Some((attr(n, "abstractNumId")?, n))).collect();
     let mut out = HashMap::new();
@@ -133,10 +133,10 @@ fn relations(doc: &Document) -> HashMap<String, String> {
     doc.root_element().children().filter_map(entry).collect()
 }
 
-struct Writer {
-    zip: ZipArchive<File>,
-    styles: HashMap<String, Style>,
-    numbering: HashMap<(String, usize), bool>,
+pub(crate) struct Writer {
+    pub(crate) zip: ZipArchive<File>,
+    pub(crate) styles: HashMap<String, Style>,
+    pub(crate) numbering: HashMap<(String, usize), bool>,
     relations: HashMap<String, String>,
     image_budget: u64,
     /// Stand der Zählung je Liste und Ebene, damit sie nach Unterbrechungen weiterläuft.
@@ -239,7 +239,7 @@ impl Writer {
     }
 
     /// Inhalt eines Absatzes. Gelöschtes aus der Änderungsverfolgung fehlt.
-    fn inline(&mut self, parent: Node, depth: usize, out: &mut String) {
+    pub(crate) fn inline(&mut self, parent: Node, depth: usize, out: &mut String) {
         if depth > MAX_DEPTH {
             return;
         }
@@ -302,25 +302,32 @@ impl Writer {
     }
 }
 
+impl Writer {
+    /// Öffnet die Datei und liefert dazu den Inhalt von word/document.xml.
+    pub(crate) fn open(path: &str) -> Result<(Writer, String), String> {
+        let file = File::open(path).map_err(|e| msg("err.read_file", &[&e.to_string()]))?;
+        let mut zip = ZipArchive::new(file).map_err(|_| invalid())?;
+        let body = xml(&mut zip, "word/document.xml")?.ok_or_else(invalid)?;
+        let styles = match xml(&mut zip, "word/styles.xml")? {
+            Some(x) => styles(&parse(&x)?),
+            None => HashMap::new(),
+        };
+        let numbering = match xml(&mut zip, "word/numbering.xml")? {
+            Some(x) => numbering(&parse(&x)?),
+            None => HashMap::new(),
+        };
+        let relations = match xml(&mut zip, "word/_rels/document.xml.rels")? {
+            Some(x) => relations(&parse(&x)?),
+            None => HashMap::new(),
+        };
+        Ok((Writer { zip, styles, numbering, relations, image_budget: MAX_IMAGES, counters: HashMap::new() }, body))
+    }
+}
+
 /// Der Inhalt der Datei als HTML. Jeder Text daraus ist maskiert.
 pub fn to_html(path: &str) -> Result<String, String> {
-    let file = File::open(path).map_err(|e| msg("err.read_file", &[&e.to_string()]))?;
-    let mut zip = ZipArchive::new(file).map_err(|_| invalid())?;
-    let body = xml(&mut zip, "word/document.xml")?.ok_or_else(invalid)?;
+    let (mut writer, body) = Writer::open(path)?;
     let body = parse(&body)?;
-    let styles = match xml(&mut zip, "word/styles.xml")? {
-        Some(x) => styles(&parse(&x)?),
-        None => HashMap::new(),
-    };
-    let numbering = match xml(&mut zip, "word/numbering.xml")? {
-        Some(x) => numbering(&parse(&x)?),
-        None => HashMap::new(),
-    };
-    let relations = match xml(&mut zip, "word/_rels/document.xml.rels")? {
-        Some(x) => relations(&parse(&x)?),
-        None => HashMap::new(),
-    };
-    let mut writer = Writer { zip, styles, numbering, relations, image_budget: MAX_IMAGES, counters: HashMap::new() };
     let root = child(body.root_element(), "body").ok_or_else(invalid)?;
     let (mut open, mut out) = (Open::new(), String::new());
     writer.blocks(root, 0, &mut open, &mut out);

@@ -1,6 +1,6 @@
 use harbormaster::api;
 use harbormaster::archive::{self, Archived};
-use harbormaster::docx;
+use harbormaster::{docx, docx_edit};
 use harbormaster::files::{self, Clash, Conflict, Mode, TransferRequest, TransferResult};
 use harbormaster::net::{self, EndRequest, ScanRequest};
 use harbormaster::git::{self, Action, ResetMode, Target};
@@ -1871,4 +1871,182 @@ fn docx_weist_anderes_ab() {
     let gross = vec![b' '; docx::MAX_XML as usize + 1];
     docx_datei(&t.p("a/gross.docx"), &[("word/document.xml", &gross)]);
     assert_eq!(docx::to_html(&t.s("a/gross.docx")).unwrap_err(), "err.docx_too_big");
+}
+
+fn stueck(r: Option<usize>, text: &str) -> docx_edit::Run {
+    docx_edit::Run { r, text: text.into(), ..Default::default() }
+}
+
+fn block(id: Option<usize>, kind: &str, runs: Vec<docx_edit::Run>) -> docx_edit::Block {
+    docx_edit::Block { id, from: None, kind: kind.into(), runs }
+}
+
+fn teil(path: &std::path::Path, name: &str) -> String {
+    use std::io::Read;
+    let mut out = String::new();
+    zip::ZipArchive::new(fs::File::open(path).unwrap()).unwrap().by_name(name).unwrap().read_to_string(&mut out).unwrap();
+    out
+}
+
+/// Drei Absätze (der zweite mit Link, also gesperrt) und ein Abschnittswechsel.
+fn zum_bearbeiten(t: &Tmp) -> String {
+    let body = concat!(
+        r#"<w:body><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:color w:val="FF0000"/></w:rPr><w:t>Rot</w:t></w:r></w:p>"#,
+        r#"<w:p><w:hyperlink><w:r><w:t>Link</w:t></w:r></w:hyperlink></w:p>"#,
+        r#"<w:p><w:r><w:t>eins</w:t></w:r></w:p><w:p><w:bookmarkStart w:id="0" w:name="m"/><w:r><w:t>zwei</w:t></w:r><w:bookmarkEnd w:id="0"/></w:p>"#,
+        r#"<w:sectPr/></w:body>"#,
+    );
+    docx_datei(
+        &t.p("a/e.docx"),
+        &[
+            ("[Content_Types].xml", b"<Types></Types>"),
+            ("word/document.xml", word("document", body).as_bytes()),
+            ("word/_rels/document.xml.rels", b"<Relationships></Relationships>"),
+            ("word/header1.xml", b"<kopf/>"),
+        ],
+    );
+    t.s("a/e.docx")
+}
+
+#[test]
+fn docx_unveraendert_bleibt_unberuehrt() {
+    let t = Tmp::new();
+    let path = zum_bearbeiten(&t);
+    let before = fs::read(&path).unwrap();
+    let opened = docx_edit::open(&path).unwrap();
+    assert!(opened.html.contains("<div class=\"docx-p locked\">Link</div>"));
+    let blocks = [block(Some(0), "p", vec![stueck(Some(0), "Rot")]), block(Some(1), "p", vec![stueck(Some(1), "eins")]), block(Some(2), "p", vec![stueck(Some(2), "zwei")])];
+    docx_edit::save(&path, &blocks, opened.mtime).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), before);
+}
+
+#[test]
+fn docx_aenderungen_behalten_den_rest() {
+    let t = Tmp::new();
+    let path = zum_bearbeiten(&t);
+    let opened = docx_edit::open(&path).unwrap();
+    let fett = docx_edit::Run { b: true, ..stueck(Some(0), "Blau & <grün>\tx\ny") };
+    let blocks = [
+        block(Some(0), "p", vec![fett]),
+        block(Some(1), "h1", vec![stueck(Some(1), "eins")]),
+        block(None, "ul", vec![stueck(None, "neu")]),
+        block(None, "ol", vec![stueck(None, "Nummer")]),
+    ];
+    docx_edit::save(&path, &blocks, opened.mtime).unwrap();
+    let file = t.p("a/e.docx");
+    let body = teil(&file, "word/document.xml");
+    assert!(body.contains(r#"<w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:b/><w:bCs/><w:color w:val="FF0000"/></w:rPr><w:t xml:space="preserve">Blau &amp; &lt;grün&gt;</w:t><w:tab/>"#), "{body}");
+    assert!(body.contains("<w:hyperlink><w:r><w:t>Link</w:t></w:r></w:hyperlink>"));
+    // Der gelöschte Absatz lässt sein Lesezeichen zurück.
+    assert!(!body.contains("zwei") && body.contains("w:name=\"m\"") && body.contains("<w:sectPr/>"));
+    assert_eq!(teil(&file, "word/header1.xml"), "<kopf/>");
+    assert!(teil(&file, "[Content_Types].xml").contains("/word/numbering.xml"));
+    assert!(teil(&file, "word/_rels/document.xml.rels").contains("numbering.xml"));
+    let html = docx::to_html(&path).unwrap();
+    assert!(html.contains("<h1>eins</h1><ul><li>neu</li></ul><ol start=\"1\"><li>Nummer</li></ol>"), "{html}");
+}
+
+#[test]
+fn docx_speichern_weist_falsches_ab() {
+    let t = Tmp::new();
+    let path = zum_bearbeiten(&t);
+    let before = fs::read(&path).unwrap();
+    let mtime = docx_edit::open(&path).unwrap().mtime;
+    let alle = || (0..3).map(|i| block(Some(i), "p", vec![stueck(None, "x")])).collect::<Vec<_>>();
+    assert_eq!(docx_edit::save(&path, &alle(), mtime - 5000.0).unwrap_err(), "err.docx_changed");
+    // Der erste Absatz und der nach einem gesperrten dürfen nicht verschwinden.
+    for weg in [0, 1] {
+        let mut blocks = alle();
+        blocks.remove(weg);
+        assert!(docx_edit::save(&path, &blocks, mtime).is_err());
+    }
+    let mut falsch = alle();
+    falsch[0].runs = vec![stueck(Some(99), "x")];
+    assert!(docx_edit::save(&path, &falsch, mtime).is_err());
+    falsch = alle();
+    falsch.swap(0, 1);
+    assert!(docx_edit::save(&path, &falsch, mtime).is_err());
+    assert_eq!(fs::read(&path).unwrap(), before);
+}
+
+#[test]
+fn docx_neuer_punkt_setzt_die_liste_fort() {
+    let t = Tmp::new();
+    let path = zum_bearbeiten(&t);
+    let speichern = |zweiter: &str, dritter: &str| {
+        let mtime = docx_edit::open(&path).unwrap().mtime;
+        let blocks = [block(Some(0), "p", vec![stueck(Some(0), "Rot")]), block(Some(1), zweiter, vec![stueck(Some(1), "eins")]), block(Some(2), dritter, vec![stueck(Some(2), "zwei")])];
+        docx_edit::save(&path, &blocks, mtime).unwrap();
+    };
+    speichern("ol", "p");
+    speichern("ol", "ol");
+    let html = docx::to_html(&path).unwrap();
+    assert!(html.contains("<ol start=\"1\"><li>eins</li><li>zwei</li></ol>"), "{html}");
+}
+
+fn mit_liste(t: &Tmp, body: &str, numbering: &str) -> String {
+    docx_datei(
+        &t.p("a/l.docx"),
+        &[
+            ("[Content_Types].xml", b"<Types></Types>"),
+            ("word/document.xml", word("document", &format!("<w:body>{body}</w:body>")).as_bytes()),
+            ("word/numbering.xml", word("numbering", numbering).as_bytes()),
+        ],
+    );
+    t.s("a/l.docx")
+}
+
+#[test]
+fn docx_listen_passen_zur_datei() {
+    let t = Tmp::new();
+    // numId 1 zeigt kein Zeichen, numId 2 ist eine Aufzählung.
+    let numbering = concat!(
+        r#"<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="none"/></w:lvl></w:abstractNum>"#,
+        r#"<w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/></w:lvl></w:abstractNum>"#,
+        r#"<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num>"#,
+        r#"<w:numIdMacAtCleanup w:val="1"/>"#,
+    );
+    let body = concat!(
+        r#"<w:p><w:r><w:t>a</w:t></w:r></w:p>"#,
+        r#"<w:p><w:pPr><w:numPr><w:ilvl w:val="1"/><w:numId w:val="2"/></w:numPr></w:pPr><w:r><w:t>b</w:t></w:r></w:p>"#,
+    );
+    let path = mit_liste(&t, body, numbering);
+    let mtime = docx_edit::open(&path).unwrap().mtime;
+    let blocks = [block(Some(0), "ul", vec![stueck(Some(0), "a")]), block(Some(1), "ol", vec![stueck(Some(1), "b")])];
+    docx_edit::save(&path, &blocks, mtime).unwrap();
+    let file = t.p("a/l.docx");
+    assert!(teil(&file, "word/document.xml").contains(r#"<w:numId w:val="2"/>"#));
+    let numbering = teil(&file, "word/numbering.xml");
+    assert!(numbering.find(r#"<w:num w:numId="3">"#).unwrap() < numbering.find("<w:numIdMacAtCleanup").unwrap(), "{numbering}");
+    // Auch auf der zweiten Ebene bleibt es eine Nummerierung.
+    let html = docx_edit::open(&path).unwrap().html;
+    assert!(html.contains(r#"data-kind="ol" data-level="1""#), "{html}");
+}
+
+#[test]
+fn docx_lesezeichen_bleiben_an_ihrem_text() {
+    let t = Tmp::new();
+    // Lesezeichen um "Welt", das Ende in Langform; w14:shadow darf nicht nach vorn rutschen.
+    let body = concat!(
+        r#"<w:p><w:r><w:rPr><w:color w:val="FF0000"/><w14:shadow xmlns:w14="urn:w14"/></w:rPr><w:t xml:space="preserve">Hallo </w:t></w:r>"#,
+        r#"<w:bookmarkStart w:id="0" w:name="m"/><w:r><w:t>Welt</w:t></w:r><w:bookmarkEnd w:id="0"></w:bookmarkEnd><w:r><w:t>!</w:t></w:r></w:p>"#,
+    );
+    let path = mit_liste(&t, body, "");
+    let file = t.p("a/l.docx");
+    let mtime = docx_edit::open(&path).unwrap().mtime;
+    let blocks = [block(Some(0), "p", vec![stueck(Some(0), "Guten Tag, "), stueck(Some(1), "Welt"), stueck(Some(2), "!")])];
+    docx_edit::save(&path, &blocks, mtime).unwrap();
+    let xml = teil(&file, "word/document.xml");
+    let start = xml.find("<w:bookmarkStart").unwrap();
+    let end = xml.find("<w:bookmarkEnd").unwrap();
+    let inside = &xml[start..end];
+    assert!(inside.contains(">Welt<") && !inside.contains("Tag") && !inside.contains('!'), "{xml}");
+    assert!(xml.find("<w:color").unwrap() < xml.find("<w14:shadow").unwrap(), "{xml}");
+
+    // Enter am Absatzanfang: das Lesezeichen geht mit dem Text.
+    let mtime = docx_edit::open(&path).unwrap().mtime;
+    let neu = docx_edit::Block { from: Some(0), ..block(None, "p", vec![stueck(Some(0), "Guten Tag, "), stueck(Some(1), "Welt"), stueck(Some(2), "!")]) };
+    docx_edit::save(&path, &[block(Some(0), "p", vec![]), neu], mtime).unwrap();
+    let xml = teil(&file, "word/document.xml");
+    assert!(xml.find("<w:bookmarkStart").unwrap() > xml.find("</w:p>").unwrap(), "{xml}");
 }

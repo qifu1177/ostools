@@ -2,6 +2,7 @@ pub mod api;
 pub mod archive;
 pub mod browser;
 pub mod docx;
+pub mod docx_edit;
 pub mod files;
 pub mod git;
 mod patch;

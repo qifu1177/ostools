@@ -26,7 +26,7 @@ pub struct Saved {
     pub size: u64,
 }
 
-fn mtime(m: &fs::Metadata) -> f64 {
+pub(crate) fn mtime(m: &fs::Metadata) -> f64 {
     m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0.0, |d| d.as_secs_f64() * 1000.0)
 }
 
@@ -140,7 +140,7 @@ pub fn write_image(request: &[u8]) -> Result<Saved, String> {
     replace(&target.path, bytes, target.expected)
 }
 
-fn replace(path: &str, body: &[u8], expected: Option<f64>) -> Result<Saved, String> {
+pub(crate) fn replace(path: &str, body: &[u8], expected: Option<f64>) -> Result<Saved, String> {
     let fail = |e: std::io::Error| msg("err.write_file", &[&e.to_string()]);
     // Verknüpfungen auflösen, damit die Zieldatei geändert und nicht die Verknüpfung ersetzt wird
     let target = fs::canonicalize(Path::new(path)).map_err(fail)?;
