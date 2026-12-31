@@ -50,7 +50,7 @@ button > svg { display: block; width: 16px; height: 16px; margin: 0 auto; fill: 
 .settings-nav button { flex: none; border: 0; border-radius: 0; background: none; padding: 0 18px; text-align: left; }
 .settings-nav button[aria-current] { background: var(--select); font-weight: 650; }
 .settings-nav button:focus-visible { outline-offset: -3px; }
-.settings { flex: 1; min-width: 0; max-width: 596px; margin: 0 auto; padding: 28px 18px; overflow: auto; }
+.settings { flex: 1; min-width: 0; max-width: 596px; padding: 28px 18px; overflow: auto; }
 .settings h1 { margin: 0 0 16px; font-size: 20px; font-weight: 700; }
 .setting { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 0; border-top: 1px solid var(--shoal); }
 .setting select { min-width: 180px; }
