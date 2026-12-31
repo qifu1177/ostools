@@ -91,6 +91,12 @@
     p.el.addEventListener('focusin', () => setFocus(p.i));
     u.list.addEventListener('scroll', () => { tabOf(p).scroll = u.list.scrollTop; rows(p); });
     new ResizeObserver(() => rows(p)).observe(u.list);
+    new ResizeObserver(() => showActiveTab(p)).observe(u.tabs);
+    // Das Mausrad dreht nur senkrecht; in der Tab-Leiste soll es seitwärts scrollen.
+    u.tabs.addEventListener('wheel', (e) => {
+      if (u.tabs.scrollWidth <= u.tabs.clientWidth || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      e.preventDefault(); u.tabs.scrollLeft += e.deltaY;
+    }, { passive: false });
     u.list.addEventListener('mousedown', (e) => onDown(p, e));
     u.list.addEventListener('click', (e) => onClick(p, e));
     u.list.addEventListener('dblclick', (e) => { const x = entryAt(p, e); if (x && !mod(e) && !e.shiftKey) open(p, x); });
@@ -232,6 +238,12 @@
     const k = p.tabs.indexOf(act);
     switchTab(p, k >= 0 ? k : Math.min(i, p.tabs.length - 1), grab);
   }
+  function closeOtherTabs(p, keep) {
+    const gone = p.tabs.filter((t) => t !== keep);
+    p.tabs = [keep];
+    gone.forEach((t) => { stopSearch(t); t.tool?.dispose(); });
+    switchTab(p, 0);
+  }
   function switchTab(p, i, grab = true) { p.active = i; persist(); show(p); load(p); if (grab && currentView === 'files') focusPane(p); }
   function moveTab(from, index, to, at) {
     if (from === to) {
@@ -254,11 +266,19 @@
       const el = h('div', { class: 'tab', role: 'tab', 'aria-selected': String(i === p.active), draggable: 'true', title: t.path, onauxclick: (e) => { if (e.button === 1) closeTab(p, i); } },
         h('button', { class: 'label', onclick: () => { if (i !== p.active) switchTab(p, i); } }, tabName(t)),
         p.tabs.length > 1 || t.tool ? h('button', { class: 'close', 'aria-label': tr('files.closeTab', tabName(t)), title: tr('files.closeTabKey'), onclick: () => closeTab(p, i) }, '×') : null);
+      el.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        openMenu(e.clientX, e.clientY, [{ label: tr('files.closeOtherTabs'), disabled: p.tabs.length === 1, run: () => closeOtherTabs(p, t) }]);
+      });
       el.addEventListener('dragstart', (e) => { drag = { kind: 'tab', pane: p, index: i }; e.dataTransfer.setData('text/plain', t.path); e.dataTransfer.effectAllowed = 'move'; e.stopPropagation(); });
       dropZone(el, () => (t.tool ? null : t.path), (d) => { const r = el.getBoundingClientRect(); moveTab(d.pane, d.index, p, d.x > r.left + r.width / 2 ? i + 1 : i); });
       return el;
     }));
+    // Nur bei einem Wechsel nachführen, sonst springt die Leiste beim Neuladen vom Scrollen zurück.
+    const shown = `${p.active}/${tabName(tabOf(p))}`;
+    if (p.shownTab !== shown) { p.shownTab = shown; showActiveTab(p); }
   }
+  function showActiveTab(p) { p.ui.tabs.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
 
   // ---------- Laden und Navigieren ----------
   async function load(p, { select } = {}) {

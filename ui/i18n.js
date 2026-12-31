@@ -169,6 +169,7 @@ const TEXTS = {
   'files.newTabKey': ['Neuer Tab (Strg+T)', 'New tab (Ctrl+T)', '新标签页 (Ctrl+T)'],
   'files.closeTab': ['Tab {0} schließen', 'Close tab {0}', '关闭标签页 {0}'],
   'files.closeTabKey': ['Tab schließen (Strg+W)', 'Close tab (Ctrl+W)', '关闭标签页 (Ctrl+W)'],
+  'files.closeOtherTabs': ['Andere Tabs schließen', 'Close other tabs', '关闭其他标签页'],
   'files.lastTab': ['Der letzte Tab bleibt offen.', 'The last tab stays open.', '最后一个标签页保持打开。'],
   'files.lastTabPane': ['Der letzte Tab bleibt in seinem Fenster.', 'The last tab stays in its pane.', '最后一个标签页保留在原窗格中。'],
   'files.back': ['Zurück (Alt+Links)', 'Back (Alt+Left)', '后退 (Alt+←)'],
