@@ -226,7 +226,7 @@ Ein kopiertes Passwort bleibt in der Zwischenablage, bis etwas anderes kopiert w
 ## Vorschau
 
 F3 oder der Knopf „Vorschau“ in der Mitte zeigt die im aktiven Fenster ausgewählte Datei anstelle des anderen Fensters:
-Bild, Video, PDF, Markdown, HTML oder Text. Ist im aktiven Fenster ein Terminal- oder Git-Tab offen, ersetzt die Vorschau
+Bild, Video, PDF, Word (.docx), Markdown, HTML oder Text. Ist im aktiven Fenster ein Terminal- oder Git-Tab offen, ersetzt die Vorschau
 dieses Fenster und zeigt die Auswahl des anderen. Der Vorschau-Knopf in der Aktionsleiste eines Fensters erscheint,
 sobald dort genau eine Datei ausgewählt ist, und zeigt sie immer anstelle des linken Fensters.
 Text, Markdown und HTML (UTF-8, bis 2 MB) lassen sich bearbeiten und speichern, ebenso PNG- und JPEG-Bilder (bis 50 MB
@@ -236,6 +236,10 @@ gehen Aufnahmedaten (EXIF, etwa Datum und GPS), Farbprofil und 16-Bit-Farbtiefe 
 Bildformate werden nur angezeigt. Bei jedem Bild kopiert ein Knopf in der Kopfzeile den vollständigen Pfad. Solange die Vorschau offen ist,
 ist das Übertragen ins andere Fenster gesperrt. Welche Bild- und Videoformate laufen, hängt vom Webview des
 Systems ab; unter Linux zeigt WebKitGTK keine PDFs an.
+
+Word-Dateien (.docx) werden nur angezeigt, nicht bearbeitet: Überschriften, Absätze, Listen, Tabellen, einfache
+Zeichenformate und Bilder (PNG, JPEG, GIF). Seitenlayout, Kopf- und Fußzeilen, Fußnoten, Farben und Schriften fehlen;
+die Lupe sucht wie in der Markdown-Ansicht. Das ältere Format `.doc` wird nicht unterstützt.
 
 HTML wird als Seite gezeigt, „Bearbeiten“ wechselt zum Quelltext. JavaScript läuft, auch aus dem Internet geladenes;
 die Seite kommt dabei weder an die App noch kann sie den Inhalt von Dateien per `fetch` lesen. Deshalb stehen
@@ -261,11 +265,12 @@ die Ansicht, nicht Esc.
 - `src/archive.rs`: Ordner als Zip packen und entpacken
 - `ui/passwords.js`: Passwortverwaltung (Verschlüsselung in `src/secrets.rs`)
 - `src/preview.rs`: Text und Bilder lesen und speichern, Markdown in HTML wandeln (Bildeditor: `ui/imageedit.js`)
+- `src/docx.rs`: Word-Dateien für die Vorschau in HTML wandeln
 - `src/api.rs`: HTTP-Anfragen senden, Swagger/OpenAPI einlesen (Oberfläche: `ui/apitest.js`)
 - `src/browser.rs`: Adresszeile und erlaubte Adressen des Web-Browsers (Oberfläche: `ui/browser.js`)
 - `src/term.rs`: Shell im Pseudoterminal (Oberfläche: `ui/terminal.js`)
 - `src/git.rs`: Git-Befehle aufrufen und auswerten (Oberfläche: `ui/git.js`)
-- `tests/core.rs`: Tests für `net`, `files`, `archive`, `preview`, `term`, `git` und `api`
+- `tests/core.rs`: Tests für `net`, `files`, `archive`, `preview`, `docx`, `term`, `git` und `api`
 - `ui/i18n.js`: alle Texte in drei Sprachen. Das Backend schickt nur Schlüssel (`msg()` in `src/lib.rs`).
 - `ui/`: Oberfläche. `bridge.js` stellt `window.api` bereit, `dnd.js` übernimmt Ziehen und Ablegen.
   Schrift: Archivo (SIL Open Font License)

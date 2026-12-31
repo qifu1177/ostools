@@ -1,5 +1,6 @@
 use harbormaster::api;
 use harbormaster::archive::{self, Archived};
+use harbormaster::docx;
 use harbormaster::files::{self, Clash, Conflict, Mode, TransferRequest, TransferResult};
 use harbormaster::net::{self, EndRequest, ScanRequest};
 use harbormaster::git::{self, Action, ResetMode, Target};
@@ -1796,4 +1797,78 @@ fn browser_sperrt_die_protokolle_der_app() {
     for bad in ["tauri://localhost/", "asset://localhost/x", "preview://localhost/x", "ipc://localhost/x", "file:///x", "http://preview.localhost/x", "https://TAURI.localhost./"] {
         assert!(!allowed(bad), "{bad}");
     }
+}
+
+/// Baut eine Word-Datei aus den genannten Teilen.
+fn docx_datei(path: &std::path::Path, parts: &[(&str, &[u8])]) {
+    use std::io::Write;
+    let mut zip = zip::ZipWriter::new(fs::File::create(path).unwrap());
+    for (name, data) in parts {
+        zip.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(data).unwrap();
+    }
+    zip.finish().unwrap();
+}
+
+fn word(root: &str, inner: &str) -> String {
+    format!(r#"<?xml version="1.0"?><w:{root} xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">{inner}</w:{root}>"#)
+}
+
+#[test]
+fn docx_wird_zu_html() {
+    let t = Tmp::new();
+    let item = |num: u8, level: u8, text: &str| format!(r#"<w:p><w:pPr><w:numPr><w:ilvl w:val="{level}"/><w:numId w:val="{num}"/></w:numPr></w:pPr><w:r><w:t>{text}</w:t></w:r></w:p>"#);
+    let body = [
+        r#"<w:body><w:p><w:pPr><w:pStyle w:val="berschrift1"/></w:pPr><w:r><w:t>Titel</w:t></w:r></w:p>"#,
+        r#"<w:p><w:r><w:rPr><w:b/><w:i w:val="0"/></w:rPr><w:t xml:space="preserve">fett </w:t></w:r><w:hyperlink><w:r><w:t>&lt;script&gt;x()&lt;/script&gt;</w:t></w:r></w:hyperlink><w:del><w:r><w:t>weg</w:t></w:r></w:del><w:r><w:br/><w:t>neu</w:t></w:r></w:p>"#,
+        &item(1, 0, "eins"), &item(2, 1, "Punkt"), &item(1, 0, "zwei"),
+        r#"<w:tbl><w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>Zelle</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"#,
+        &item(1, 0, "drei"),
+        r#"<w:p><w:r><w:drawing><a:blip r:embed="rId1"/></w:drawing></w:r></w:p></w:body>"#,
+    ]
+    .concat();
+    let styles = word("styles", r#"<w:style w:styleId="berschrift1"><w:name w:val="heading 1"/></w:style>"#);
+    let numbering = word(
+        "numbering",
+        r#"<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/></w:lvl></w:abstractNum><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="1"><w:numFmt w:val="bullet"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num>"#,
+    );
+    let rels = r#"<Relationships><Relationship Id="rId1" Target="media/bild.png"/></Relationships>"#;
+    docx_datei(
+        &t.p("a/x.docx"),
+        &[
+            ("word/document.xml", word("document", &body).as_bytes()),
+            ("word/styles.xml", styles.as_bytes()),
+            ("word/numbering.xml", numbering.as_bytes()),
+            ("word/_rels/document.xml.rels", rels.as_bytes()),
+            ("word/media/bild.png", b"\x89PNG\r\n\x1a\n"),
+        ],
+    );
+    assert_eq!(
+        docx::to_html(&t.s("a/x.docx")).unwrap(),
+        concat!(
+            "<h1>Titel</h1>",
+            "<p><strong>fett </strong>&lt;script&gt;x()&lt;/script&gt;<br>neu</p>",
+            "<ol start=\"1\"><li>eins<ul><li>Punkt</li></ul></li><li>zwei</li></ol>",
+            "<table><tr><td colspan=\"2\"><p>Zelle</p></td></tr></table>",
+            "<ol start=\"3\"><li>drei</li></ol>",
+            "<p><img alt=\"\" src=\"data:image/png;base64,iVBORw0KGgo=\"></p>",
+        )
+    );
+}
+
+#[test]
+fn docx_weist_anderes_ab() {
+    let t = Tmp::new();
+    fs::write(t.p("a/text.docx"), "kein Zip").unwrap();
+    docx_datei(&t.p("a/leer.docx"), &[("anderes.txt", b"x")]);
+    docx_datei(&t.p("a/kaputt.docx"), &[("word/document.xml", b"<w:document>")]);
+    let tief = word("document", &format!("<w:body>{}{}</w:body>", "<w:sdt>".repeat(100_000), "</w:sdt>".repeat(100_000)));
+    docx_datei(&t.p("a/tief.docx"), &[("word/document.xml", tief.as_bytes())]);
+    for name in ["a/text.docx", "a/leer.docx", "a/kaputt.docx"] {
+        assert_eq!(docx::to_html(&t.s(name)).unwrap_err(), "err.not_docx", "{name}");
+    }
+    assert_eq!(docx::to_html(&t.s("a/tief.docx")).unwrap(), "");
+    let gross = vec![b' '; docx::MAX_XML as usize + 1];
+    docx_datei(&t.p("a/gross.docx"), &[("word/document.xml", &gross)]);
+    assert_eq!(docx::to_html(&t.s("a/gross.docx")).unwrap_err(), "err.docx_too_big");
 }

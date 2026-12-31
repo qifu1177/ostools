@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use harbormaster::{api, archive, browser, files, git, msg, net, preview, secrets, term};
+use harbormaster::{api, archive, browser, docx, files, git, msg, net, preview, secrets, term};
 use notify::{RecursiveMode, Watcher};
 use serde::Serialize;
 use serde_json::Value;
@@ -265,6 +265,10 @@ async fn preview_write_image(request: tauri::ipc::Request<'_>) -> Result<preview
     let tauri::ipc::InvokeBody::Raw(body) = request.body() else { return Err(msg("err.not_image", &[])) };
     let body = body.clone();
     blocking(move || preview::write_image(&body)).await
+}
+#[tauri::command]
+async fn preview_docx(path: String) -> Result<String, String> {
+    blocking(move || docx::to_html(&path)).await
 }
 #[tauri::command]
 async fn preview_markdown(text: String) -> Result<String, String> {
@@ -684,6 +688,7 @@ fn main() {
             preview_read_image,
             preview_write_image,
             preview_markdown,
+            preview_docx,
             term_open,
             term_write,
             term_resize,

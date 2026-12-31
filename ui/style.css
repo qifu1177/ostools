@@ -319,6 +319,7 @@ mark.find-hit.current { outline: 2px solid var(--mark); }
 .markdown pre { overflow: auto; padding: 10px; background: var(--shallow); }
 .markdown code { font-family: ui-monospace, Menlo, Consolas, monospace; }
 .markdown img { max-width: 100%; }
+.markdown td > p { margin: 2px 0; }
 .markdown table { width: auto; table-layout: auto; }
 .markdown th, .markdown td { position: static; height: auto; padding: 4px 10px; border: 1px solid var(--coast); white-space: normal; box-shadow: none; color: var(--ink); }
 .markdown th:first-child, .markdown td:first-child { padding-left: 10px; }

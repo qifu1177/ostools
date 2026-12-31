@@ -1,11 +1,12 @@
 'use strict';
-// Vorschau anstelle eines der beiden Fenster: Bild, Video, PDF, Markdown, HTML und Text (PNG, JPEG, Markdown, HTML und Text bearbeitbar).
+// Vorschau anstelle eines der beiden Fenster: Bild, Video, PDF, Word (nur lesen), Markdown, HTML und Text (PNG, JPEG, Markdown, HTML und Text bearbeitbar).
 (() => {
   const api = window.api;
   const KINDS = {
     image: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'ico', 'avif'],
     video: ['mp4', 'm4v', 'mov', 'webm', 'ogv'],
     pdf: ['pdf'],
+    docx: ['docx'],
     markdown: ['md', 'markdown', 'mdown', 'mkd'],
     html: ['html', 'htm'],
   };
@@ -84,13 +85,18 @@
       }
       const html = await api.preview.markdown(ui.area.value);
       if (mine !== token || editing) return;
-      const view = h('div', { class: 'markdown', tabindex: '0' });
-      view.innerHTML = html; // Das Backend maskiert eingebettetes HTML.
-      // Links dürfen die Oberfläche nicht wegnavigieren.
-      for (const type of ['click', 'auxclick']) view.addEventListener(type, (e) => { if (e.target.closest('a')) e.preventDefault(); });
-      ui.body.replaceChildren(view);
-      find.refresh();
+      show(html);
     } catch (e) { showError(tr('preview.failed'), e); }
+  }
+
+  // Zeigt HTML aus dem Backend (Markdown, Word), das Text aus der Datei dort maskiert.
+  function show(html) {
+    const view = h('div', { class: 'markdown', tabindex: '0' });
+    view.innerHTML = html;
+    // Links dürfen die Oberfläche nicht wegnavigieren.
+    for (const type of ['click', 'auxclick']) view.addEventListener(type, (e) => { if (e.target.closest('a')) e.preventDefault(); });
+    ui.body.replaceChildren(view);
+    find.refresh();
   }
 
   // Die Seite kommt über preview:// und läuft mit Skripten, aber ohne eigenen Ursprung: kein Weg zur App.
@@ -140,6 +146,10 @@
         doc = { ...read, text: ui.area.value };
         ui.area.scrollTop = 0;
         await render();
+      } else if (kind === 'docx') {
+        const html = await api.preview.docx(next.path);
+        if (mine !== token) return;
+        if (html) show(html); else message('preview.empty');
       } else if (editing && imageType(next.name)) {
         await edit(mine);
       } else {
