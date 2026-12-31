@@ -199,10 +199,10 @@ Ein kopiertes Passwort bleibt in der Zwischenablage, bis etwas anderes kopiert w
 ## Vorschau
 
 F3 oder der Knopf „Vorschau“ in der Mitte zeigt die im aktiven Fenster ausgewählte Datei anstelle des anderen Fensters:
-Bild, Video, PDF, Markdown oder Text. Ist im aktiven Fenster ein Terminal- oder Git-Tab offen, ersetzt die Vorschau
+Bild, Video, PDF, Markdown, HTML oder Text. Ist im aktiven Fenster ein Terminal- oder Git-Tab offen, ersetzt die Vorschau
 dieses Fenster und zeigt die Auswahl des anderen. Der Vorschau-Knopf in der Aktionsleiste eines Fensters erscheint,
 sobald dort genau eine Datei ausgewählt ist, und zeigt sie immer anstelle des linken Fensters.
-Text und Markdown (UTF-8, bis 2 MB) lassen sich bearbeiten und speichern, ebenso PNG- und JPEG-Bilder (bis 50 MB
+Text, Markdown und HTML (UTF-8, bis 2 MB) lassen sich bearbeiten und speichern, ebenso PNG- und JPEG-Bilder (bis 50 MB
 und 64 Megapixel): drehen, spiegeln, zuschneiden, Größe ändern, Freihand, Pfeil, Rechteck und Text, mit Rückgängig
 (Strg/Cmd+Z) und Wiederholen (Strg/Cmd+Umschalt+Z oder Strg/Cmd+Y). Speichern überschreibt das Original und fragt nach, wenn die Datei inzwischen geändert wurde. Dabei
 gehen Aufnahmedaten (EXIF, etwa Datum und GPS), Farbprofil und 16-Bit-Farbtiefe verloren; JPEG wird neu komprimiert. Animierte PNG sowie andere
@@ -210,7 +210,13 @@ Bildformate werden nur angezeigt. Bei jedem Bild kopiert ein Knopf in der Kopfze
 ist das Übertragen ins andere Fenster gesperrt. Welche Bild- und Videoformate laufen, hängt vom Webview des
 Systems ab; unter Linux zeigt WebKitGTK keine PDFs an.
 
-In Text und Markdown sucht die Lupe (Strg+F) ohne Beachtung der Groß-/Kleinschreibung, höchstens 2000 Treffer.
+HTML wird als Seite gezeigt, „Bearbeiten“ wechselt zum Quelltext. JavaScript läuft, auch aus dem Internet geladenes;
+die Seite kommt dabei weder an die App noch kann sie den Inhalt von Dateien per `fetch` lesen. Deshalb stehen
+`localStorage`, Cookies, `fetch` auf Nachbardateien und ES-Module (`type="module"`) nicht zur Verfügung. Formulare werden
+nicht abgeschickt. Skripte, Stile und Bilder werden aus dem Ordner der Datei und seinen Unterordnern geladen.
+Hat die Seite den Fokus, wirken die Tastenkürzel nicht.
+
+In Text und Markdown (bei HTML im Quelltext) sucht die Lupe (Strg+F) ohne Beachtung der Groß-/Kleinschreibung, höchstens 2000 Treffer.
 Ist der Knopf „.*“ gedrückt, ist die Eingabe ein regulärer Ausdruck (`\d+`); `^` und `$` gelten je Zeile. Im
 Ersetzungstext stehen dann `$1` oder `$<name>` für eine Gruppe, `$&` für den ganzen Treffer und `$$` für ein
 Dollarzeichen, `\n` für einen Zeilenumbruch, `\t` für einen Tab und `\\` für einen Backslash. Ohne den Knopf wird der Ersetzungstext wörtlich eingesetzt.

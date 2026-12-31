@@ -20,6 +20,7 @@ filetime = "0.2"
 fs4 = "0.13"
 keyring = { version = "3", features = ["apple-native", "windows-native", "async-secret-service", "async-io", "crypto-rust"] }
 notify = "8"
+percent-encoding = "2"
 portable-pty = "0.9.0"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 regex = "1"

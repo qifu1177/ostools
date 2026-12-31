@@ -283,6 +283,8 @@ dialog .buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap
 .imageedit-stage { position: relative; flex: 1; min-height: 0; margin: 8px; }
 .imageedit-stage canvas { position: absolute; inset: 0; margin: auto; max-width: 100%; max-height: 100%; cursor: crosshair; touch-action: none; background: repeating-conic-gradient(var(--shoal) 0 25%, var(--deep) 0 50%) 0 0 / 16px 16px; }
 .preview-body iframe { flex: 1; width: 100%; border: 0; }
+/* Seiten ohne eigenen Hintergrund erwarten Weiß, auch im dunklen Erscheinungsbild. */
+.preview-body iframe.page { background: #fff; color-scheme: light; }
 .preview-body textarea { flex: 1; resize: none; border: 0; padding: 10px; background: var(--deep); color: var(--ink); font: 12.5px/1.5 ui-monospace, Menlo, Consolas, monospace; user-select: text; }
 /* Die Kopie mit den Treffern liegt hinter dem Textfeld und muss genauso umbrechen. */
 .find-mirror { position: absolute; top: 0; left: 0; height: 100%; overflow: hidden; padding: 10px; color: transparent; font: 12.5px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: break-word; }

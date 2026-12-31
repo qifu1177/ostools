@@ -1,5 +1,5 @@
 'use strict';
-// Vorschau anstelle eines der beiden Fenster: Bild, Video, PDF, Markdown und Text (PNG, JPEG, Markdown und Text bearbeitbar).
+// Vorschau anstelle eines der beiden Fenster: Bild, Video, PDF, Markdown, HTML und Text (PNG, JPEG, Markdown, HTML und Text bearbeitbar).
 (() => {
   const api = window.api;
   const KINDS = {
@@ -7,6 +7,7 @@
     video: ['mp4', 'm4v', 'mov', 'webm', 'ogv'],
     pdf: ['pdf'],
     markdown: ['md', 'markdown', 'mdown', 'mkd'],
+    html: ['html', 'htm'],
   };
   // Nur diese Bildformate lassen sich bearbeiten und wieder speichern.
   const EDITABLE = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
@@ -17,14 +18,18 @@
     return Object.keys(KINDS).find((k) => KINDS[k].includes(ext)) ?? 'text';
   };
 
+  // Diese Arten sind Text mit eigener Ansicht.
+  const RENDERED = ['markdown', 'html'];
+
   let isOpen = false;
   let file = null;      // gezeigter Eintrag
   let latest = null;    // zuletzt ausgewählter Eintrag
   let doc = null;       // { text, crlf, mtime } bei Text und Markdown, { mtime } beim Bearbeiten eines Bilds
   let picture = null;   // Bildeditor
-  let editing = false;  // Markdown: Quelltext statt Ansicht; Bild: Editor statt Anzeige
+  let editing = false;  // Markdown, HTML: Quelltext statt Ansicht; Bild: Editor statt Anzeige
   let saving = false;
   let token = 0;
+  let pages = 0;
 
   const el = $('#preview');
   const button = (icon, key, run, cls = '') => iconBtn(icon, key, run, `ib ${cls}`);
@@ -55,7 +60,7 @@
     ui.name.textContent = file?.name ?? tr('preview.title');
     ui.name.title = file?.path ?? '';
     ui.copy.hidden = !file || kindOf(file.name) !== 'image';
-    ui.mode.hidden = !file || !(imageType(file.name) || (doc && kindOf(file.name) === 'markdown'));
+    ui.mode.hidden = !file || !(imageType(file.name) || (doc && RENDERED.includes(kindOf(file.name))));
     setIcon(ui.mode, editing ? 'eye' : 'rename', editing ? 'preview.render' : 'preview.edit');
     ui.save.hidden = ui.discard.hidden = !doc;
     ui.save.disabled = ui.discard.disabled = !changed || saving;
@@ -68,8 +73,15 @@
   async function render() {
     const mine = token;
     status();
-    if (kindOf(file.name) !== 'markdown' || editing) { ui.body.replaceChildren(ui.area); find.refresh(); return; }
+    if (!RENDERED.includes(kindOf(file.name)) || editing) { ui.body.replaceChildren(ui.area); find.refresh(); return; }
     try {
+      if (kindOf(file.name) === 'html') {
+        await api.preview.page(file.path, ui.area.value);
+        if (mine !== token || editing) return;
+        ui.body.replaceChildren(page());
+        find.refresh();
+        return;
+      }
       const html = await api.preview.markdown(ui.area.value);
       if (mine !== token || editing) return;
       const view = h('div', { class: 'markdown', tabindex: '0' });
@@ -81,8 +93,14 @@
     } catch (e) { showError(tr('preview.failed'), e); }
   }
 
+  // Die Seite kommt über preview:// und läuft mit Skripten, aber ohne eigenen Ursprung: kein Weg zur App.
+  function page() {
+    const src = `${api.preview.pageUrl(file.name)}?v=${++pages}`; // lädt auch bei gleichem Namen neu
+    return h('iframe', { class: 'page', sandbox: 'allow-scripts allow-forms', title: file.name, src });
+  }
+
   async function toggleMode() {
-    if (kindOf(file.name) === 'markdown') { editing = !editing; render(); return; }
+    if (RENDERED.includes(kindOf(file.name))) { editing = !editing; render(); return; }
     if (!(await leave())) return;
     editing = latest?.path === file.path && !editing;
     load(latest);
@@ -115,7 +133,7 @@
     message('preview.loading');
     const kind = kindOf(next.name);
     try {
-      if (kind === 'text' || kind === 'markdown') {
+      if (kind === 'text' || RENDERED.includes(kind)) {
         const read = await api.preview.read(next.path);
         if (mine !== token) return;
         ui.area.value = read.text;

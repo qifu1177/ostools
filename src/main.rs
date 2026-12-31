@@ -21,6 +21,8 @@ struct Clip(Mutex<Option<arboard::Clipboard>>);
 
 #[derive(Default)]
 struct Terminals(Mutex<HashMap<String, term::Session>>);
+#[derive(Default)]
+struct Pages(Mutex<Option<preview::Page>>);
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -219,6 +221,29 @@ async fn files_reveal(path: String) -> Result<(), String> {
 #[tauri::command]
 fn preview_allow(app: AppHandle, path: String) -> Result<(), String> {
     app.asset_protocol_scope().allow_file(path).map_err(|e| e.to_string())
+}
+/// Merkt sich die HTML-Seite, die der Rahmen gleich unter preview:// abruft.
+#[tauri::command]
+fn preview_page(pages: State<'_, Pages>, path: String, html: String) -> Result<(), String> {
+    let path = Path::new(&path);
+    let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else { return Err(msg("err.not_text", &[])) };
+    *lock(&pages.0) = Some(preview::Page { folder: folder.into(), name: name.to_string_lossy().into_owned(), html });
+    Ok(())
+}
+fn page_response(app: &AppHandle, request: &str) -> tauri::http::Response<Vec<u8>> {
+    let found = lock(&app.state::<Pages>().0).as_ref().and_then(|page| preview::page_file(page, request));
+    let (status, (mime, body)) = found.map_or((404, ("text/plain", Vec::new())), |f| (200, f));
+    let mut response = tauri::http::Response::new(body);
+    *response.status_mut() = tauri::http::StatusCode::from_u16(status).unwrap_or_default();
+    for (name, value) in [
+        ("content-type", mime),
+        ("content-security-policy", preview::PAGE_CSP),
+        ("x-content-type-options", "nosniff"),
+        ("cache-control", "no-store"),
+    ] {
+        response.headers_mut().insert(name, tauri::http::HeaderValue::from_static(value));
+    }
+    response
 }
 #[tauri::command]
 async fn preview_read(path: String) -> Result<preview::Text, String> {
@@ -502,7 +527,12 @@ fn main() {
         .manage(Jobs::default())
         .manage(Watchers::default())
         .manage(Clip::default())
-        .manage(Terminals::default());
+        .manage(Terminals::default())
+        .manage(Pages::default())
+        .register_asynchronous_uri_scheme_protocol("preview", |context, request, responder| {
+            let app = context.app_handle().clone();
+            std::thread::spawn(move || responder.respond(page_response(&app, request.uri().path())));
+        });
     #[cfg(target_os = "macos")]
     let builder = builder.menu(|app| menu(app, "en")).on_menu_event(|app, event| {
         if event.id() == "quit" {
@@ -534,6 +564,7 @@ fn main() {
             files_reveal,
             files_watch,
             preview_allow,
+            preview_page,
             preview_read,
             preview_write,
             preview_read_image,

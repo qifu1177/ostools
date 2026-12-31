@@ -1,9 +1,10 @@
 //! Vorschau: Textdateien und Bilder lesen und speichern, Markdown in HTML wandeln.
 use crate::msg;
+use percent_encoding::percent_decode_str;
 use pulldown_cmark::{html, CowStr, Event, Options, Parser, Tag};
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 /// Größere Dateien würden den Editor im Fenster ausbremsen.
@@ -182,4 +183,54 @@ pub fn markdown(source: &str) -> String {
     let mut out = String::new();
     html::push_html(&mut out, events);
     out
+}
+
+/// Die HTML-Seite, die der Rahmen der Vorschau unter preview:// abruft.
+pub struct Page {
+    pub folder: PathBuf,
+    pub name: String,
+    /// Stand aus dem Editor, auch ungespeichert.
+    pub html: String,
+}
+
+/// Skripte laufen, aber ohne eigenen Ursprung: kein Zugriff auf die App und kein Auslesen der Dateien daneben.
+pub const PAGE_CSP: &str = "sandbox allow-scripts allow-forms; default-src preview: http://preview.localhost https: http: data: blob: 'unsafe-inline' 'unsafe-eval'; form-action 'none'";
+
+fn mime(path: &Path) -> &'static str {
+    match path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
+        "html" | "htm" => "text/html",
+        "css" => "text/css",
+        "js" | "mjs" => "text/javascript",
+        "json" => "application/json",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "avif" => "image/avif",
+        "ico" => "image/x-icon",
+        "woff" => "font/woff",
+        "woff2" => "font/woff2",
+        "ttf" => "font/ttf",
+        "otf" => "font/otf",
+        "wasm" => "application/wasm",
+        "mp3" => "audio/mpeg",
+        "mp4" => "video/mp4",
+        "webm" => "video/webm",
+        _ => "application/octet-stream",
+    }
+}
+
+/// Typ und Inhalt zum Pfad einer Anfrage (noch prozentkodiert). Nichts außerhalb des Ordners der Seite.
+pub fn page_file(page: &Page, request: &str) -> Option<(&'static str, Vec<u8>)> {
+    let relative = percent_decode_str(request.trim_start_matches('/')).decode_utf8().ok()?;
+    if relative == page.name.as_str() {
+        return Some(("text/html; charset=utf-8", page.html.clone().into_bytes()));
+    }
+    // Aufgelöst, damit weder ".." noch Verknüpfungen aus dem Ordner führen.
+    let file = fs::canonicalize(page.folder.join(relative.as_ref())).ok()?;
+    if !file.starts_with(fs::canonicalize(&page.folder).ok()?) {
+        return None;
+    }
+    Some((mime(&file), fs::read(&file).ok()?))
 }

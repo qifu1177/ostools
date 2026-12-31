@@ -60,6 +60,8 @@
     },
     preview: {
       allow: (path) => call('preview_allow', { path }),
+      page: (path, html) => call('preview_page', { path, html }),
+      pageUrl: (name) => window.__TAURI__.core.convertFileSrc(name, 'preview'),
       url: (path) => window.__TAURI__.core.convertFileSrc(path),
       read: (path) => call('preview_read', { path }),
       write: (path, text, crlf, expected) => call('preview_write', { path, text, crlf, expected }),

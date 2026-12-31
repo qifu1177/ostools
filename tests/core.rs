@@ -1749,3 +1749,26 @@ fn vorschau_lehnt_unpassende_bilder_ab() {
     }
     assert_eq!(fs::read(t.p("a/notiz.txt")).unwrap(), png);
 }
+
+#[test]
+fn preview_page_serves_only_its_folder() {
+    let t = Tmp::new();
+    let folder = t.0.join("a");
+    fs::write(folder.join("my app.js"), "go()").unwrap();
+    fs::write(t.0.join("secret.txt"), "x").unwrap();
+    let page = preview::Page { folder: folder.clone(), name: "index.html".into(), html: "<p>neu</p>".into() };
+
+    let (mime, body) = preview::page_file(&page, "/index.html").unwrap();
+    assert_eq!((mime, body.as_slice()), ("text/html; charset=utf-8", &b"<p>neu</p>"[..]));
+    let (mime, body) = preview::page_file(&page, "/my%20app.js").unwrap();
+    assert_eq!((mime, body.as_slice()), ("text/javascript", &b"go()"[..]));
+
+    for outside in ["/../secret.txt", "/..%2Fsecret.txt", "/%2e%2e/secret.txt", "/missing.js"] {
+        assert!(preview::page_file(&page, outside).is_none(), "{outside}");
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(t.0.join("secret.txt"), folder.join("link.txt")).unwrap();
+        assert!(preview::page_file(&page, "/link.txt").is_none());
+    }
+}
