@@ -46,7 +46,7 @@ button > svg { display: block; width: 16px; height: 16px; margin: 0 auto; fill: 
 
 /* Einstellungen */
 #view-settings { flex-direction: row; }
-.settings-nav { flex: 0 0 200px; display: flex; flex-direction: column; overflow: auto; padding-top: 8px; border-right: 1px solid var(--coast); background: var(--shallow); }
+.settings-nav { flex: 0 0 var(--nav-side, 200px); max-width: 60%; display: flex; flex-direction: column; overflow: auto; padding-top: 8px; background: var(--shallow); }
 .settings-nav button { flex: none; border: 0; border-radius: 0; background: none; padding: 0 18px; text-align: left; }
 .settings-nav button[aria-current] { background: var(--select); font-weight: 650; }
 .settings-nav button:focus-visible { outline-offset: -3px; }

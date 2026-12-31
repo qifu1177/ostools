@@ -28,7 +28,8 @@ baut die Tauri-CLI; dieser Weg ist noch nicht erprobt:
 Die Ansicht „Einstellungen“ ist links in **System**, **Passwortverwaltung** (Master-Passwort und Sperrzeit) und
 **Favoriten** gegliedert. Unter „System“ stehen die Sprache (wie System, Deutsch, English, 简体中文) und das Farbschema
 (wie System, Hell, Dunkel). Die Wahl wirkt sofort und bleibt nach einem Neustart erhalten, ebenso der zuletzt
-geöffnete Bereich der Einstellungen. Spricht das System keine der drei Sprachen, gilt Englisch.
+geöffnete Bereich der Einstellungen. Die Breite der Navigation lässt sich an ihrem rechten Rand ziehen (Doppelklick
+stellt den Standard wieder her) und bleibt ebenfalls erhalten. Spricht das System keine der drei Sprachen, gilt Englisch.
 
 ## Favoriten
 

@@ -5,7 +5,7 @@
   const IDLE_MINUTES = [1, 5, 10, 15, 30, 60];
   const SECTIONS = ['system', 'passwords', 'favorites'];
   const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
-  let settings = { language: 'system', theme: 'system', idle: 5, section: 'system' };
+  let settings = { language: 'system', theme: 'system', idle: 5, section: 'system', navWidth: null };
 
   function paintTheme() {
     const dark = settings.theme === 'dark' || (settings.theme === 'system' && systemDark.matches);
@@ -19,8 +19,14 @@
       $(`#settings-${b.dataset.section}`).hidden = !active;
     });
   }
+  // Breite der Navigation; null = Standard aus dem Stylesheet
+  function paintNavWidth() {
+    const style = $('#view-settings').style;
+    if (settings.navWidth) style.setProperty('--nav-side', `${settings.navWidth}px`); else style.removeProperty('--nav-side');
+  }
   function paint() {
     paintSection();
+    paintNavWidth();
     setLanguage(settings.language);
     paintTheme();
     $('#set-language').value = settings.language;
@@ -46,6 +52,7 @@
       theme: THEMES.includes(stored?.theme) ? stored.theme : 'system',
       idle: IDLE_MINUTES.includes(stored?.idle) ? stored.idle : 5,
       section: SECTIONS.includes(stored?.section) ? stored.section : 'system',
+      navWidth: Number.isFinite(stored?.navWidth) && stored.navWidth >= 180 ? stored.navWidth : null,
     };
     saved.settings = settings;
     paint(); native();
@@ -130,6 +137,18 @@
   $$('.settings-nav button').forEach((b) => {
     b.onclick = () => { store({ section: b.dataset.section }); paintSection(); };
   });
+
+  // Ziehen ändert die Breite, Doppelklick stellt den Standard wieder her.
+  const grip = $('#settings-grip');
+  grip.addEventListener('pointerdown', (e) => { if (e.button === 0) grip.setPointerCapture(e.pointerId); });
+  grip.addEventListener('pointermove', (e) => {
+    if (!grip.hasPointerCapture(e.pointerId)) return;
+    const all = $('#view-settings').getBoundingClientRect();
+    settings = { ...settings, navWidth: Math.round(Math.max(180, Math.min(all.width * 0.6, e.clientX - all.left))) };
+    paintNavWidth();
+  });
+  grip.addEventListener('lostpointercapture', () => store({}));
+  grip.addEventListener('dblclick', () => { store({ navWidth: null }); paintNavWidth(); });
 
   $('#set-language').onchange = (e) => change({ language: e.target.value });
   $('#set-idle').onchange = (e) => change({ idle: Number(e.target.value) });
