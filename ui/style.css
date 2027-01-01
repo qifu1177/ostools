@@ -307,14 +307,14 @@ dialog .buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap
 .preview-body iframe { flex: 1; width: 100%; border: 0; }
 /* Seiten ohne eigenen Hintergrund erwarten Weiß, auch im dunklen Erscheinungsbild. */
 .preview-body iframe.page { background: #fff; color-scheme: light; }
-.preview-body textarea { flex: 1; resize: none; border: 0; padding: 10px; background: var(--deep); color: var(--ink); font: 12.5px/1.5 ui-monospace, Menlo, Consolas, monospace; user-select: text; }
-/* Die Kopie mit den Treffern liegt hinter dem Textfeld und muss genauso umbrechen. */
-.find-mirror { position: absolute; top: 0; left: 0; height: 100%; overflow: hidden; padding: 10px; color: transparent; font: 12.5px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: break-word; }
-.find-mirror + textarea { position: relative; background: transparent; }
+.preview-body .cm-editor { flex: 1; min-height: 0; background: var(--deep); color: var(--ink); }
+.preview-body .cm-editor .cm-scroller { font: 12.5px/1.5 ui-monospace, Menlo, Consolas, monospace; }
+.preview-body .cm-editor .cm-content { padding: 10px 0; caret-color: var(--ink); -webkit-user-select: text; user-select: text; }
+.preview-body .cm-editor .cm-line { padding: 0 10px; }
 mark.find-hit { background: var(--land); color: inherit; }
-.find-mirror mark.find-hit { color: transparent; }
 mark.find-hit.current { outline: 2px solid var(--mark); }
-.preview-body textarea:focus-visible, .markdown:focus-visible { outline-offset: -2px; }
+.preview-body .cm-editor.cm-focused { outline: 2px solid var(--mark); outline-offset: -2px; }
+.markdown:focus-visible { outline-offset: -2px; }
 .markdown { flex: 1; overflow: auto; padding: 4px 16px 16px; overflow-wrap: anywhere; user-select: text; }
 .markdown pre { overflow: auto; padding: 10px; background: var(--shallow); }
 .markdown code { font-family: ui-monospace, Menlo, Consolas, monospace; }

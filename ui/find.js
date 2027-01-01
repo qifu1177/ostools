@@ -1,14 +1,13 @@
 'use strict';
-// Suche (und Ersetzen im Textfeld) in der Vorschau: markiert Treffer in der Markdown-Ansicht oder, beim Textfeld, in einer deckungsgleichen Kopie dahinter.
-window.createFind = (body, area) => {
+// Suche (und Ersetzen im Editor) in der Vorschau: markiert Treffer in der Markdown-Ansicht oder im Editor (ui/editor.js).
+window.createFind = (body, editor) => {
   const MAX_HITS = 2000; // Mehr Markierungen würden die Oberfläche ausbremsen.
-  const MAX_UNDOABLE = 20000; // execCommand braucht für größere Einfügungen in WebKit viele Sekunden.
   const BIG = 1 << 20; // Ab dieser Länge wird beim Tippen erst nach einer Pause neu gesucht.
   let pending = 0;
   let wanted = false; // Leiste vom Benutzer geöffnet
   let hits = [];
   let cur = -1;
-  let box = null;     // Element mit den Markierungen
+  let box = null;     // Markdown-Ansicht mit den Markierungen; null beim Editor
   let regex = false;  // Die Eingabe ist ein regulärer Ausdruck.
 
   const input = h('input', { type: 'search', spellcheck: 'false', 'data-i18n-placeholder': 'preview.search', 'data-i18n-aria': 'preview.search', oninput: () => run(0) });
@@ -24,16 +23,21 @@ window.createFind = (body, area) => {
   const button = iconBtn('search', 'preview.search', () => open(), 'ib');
 
   const view = () => body.querySelector('.markdown');
-  const supported = () => area.isConnected || view() !== null;
+  const editing = () => editor.el.isConnected;
+  const supported = () => editing() || view() !== null;
   // Bei einem ungültigen Ausdruck kommt null zurück. Mit 'm' gelten ^ und $ je Zeile.
   function pattern() {
     if (!regex) return new RegExp(input.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu');
     try { return new RegExp(input.value, 'gimu'); } catch { return null; }
   }
   // Leere Treffer (etwa von a* oder ^) lassen sich weder markieren noch ersetzen.
-  function matches(text) {
+  function matches(text, limit = Infinity) {
     const re = pattern();
-    return re ? [...text.matchAll(re)].filter((m) => m[0]) : [];
+    const found = [];
+    for (const m of re ? text.matchAll(re) : []) {
+      if (m[0] && found.push(m) >= limit) break;
+    }
+    return found;
   }
 
   // Im Regex-Modus stehen $1, $<name>, $& und $$ für Gruppe, ganzen Treffer und Dollarzeichen; was auf keine Gruppe passt, bleibt stehen.
@@ -52,8 +56,8 @@ window.createFind = (body, area) => {
   }
 
   function clear() {
-    if (box?.classList.contains('find-mirror')) box.remove();
-    else if (box) { box.querySelectorAll('mark.find-hit').forEach((m) => m.replaceWith(m.textContent)); box.normalize(); }
+    if (box) { box.querySelectorAll('mark.find-hit').forEach((m) => m.replaceWith(m.textContent)); box.normalize(); }
+    else if (hits.length) editor.mark([], -1);
     box = null; hits = []; cur = -1;
   }
 
@@ -79,24 +83,18 @@ window.createFind = (body, area) => {
     return found;
   }
 
-  // Die Kopie ist so breit wie der Textbereich ohne Bildlaufleiste, damit beide gleich umbrechen.
-  function fit() {
-    if (!box?.classList.contains('find-mirror')) return;
-    box.style.width = `${area.clientWidth}px`;
-    box.scrollTop = area.scrollTop;
-  }
-
   function show(i, scroll = true) {
     if (!hits.length) return;
-    hits[cur]?.classList.remove('current');
+    const previous = hits[cur];
     cur = (i + hits.length) % hits.length;
-    const hit = hits[cur];
-    hit.classList.add('current');
-    if (!scroll) fit();
-    else if (box.classList.contains('find-mirror')) {
-      area.scrollTop = box.scrollTop + hit.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight / 2;
-      fit();
-    } else hit.scrollIntoView({ block: 'nearest' });
+    if (box) {
+      previous?.classList.remove('current');
+      hits[cur].classList.add('current');
+      if (scroll) hits[cur].scrollIntoView({ block: 'nearest' });
+    } else {
+      editor.mark(hits, cur);
+      if (scroll) editor.reveal(hits[cur].from);
+    }
     count.textContent = `${cur + 1}/${hits.length}${hits.length >= MAX_HITS ? '+' : ''}`;
   }
 
@@ -105,15 +103,10 @@ window.createFind = (body, area) => {
     clearTimeout(pending);
     clear();
     count.textContent = '';
-    swap.hidden = !area.isConnected; // Die Markdown-Ansicht ist nur zum Lesen.
+    swap.hidden = !editing(); // Die Markdown-Ansicht ist nur zum Lesen.
     if (bar.hidden || !input.value) return;
-    if (area.isConnected) {
-      box = h('div', { class: 'find-mirror', 'aria-hidden': 'true' }, area.value);
-      body.prepend(box);
-    } else box = view();
-    hits = markAll(box);
-    // Der Zusatz kommt erst nach dem Markieren, damit etwa \s+ ihn nicht trifft.
-    if (area.isConnected) { box.append('\n\u200b'); fit(); }
+    if (editing()) hits = matches(editor.value, MAX_HITS).map((m) => ({ from: m.index, to: m.index + m[0].length }));
+    else { box = view(); hits = markAll(box); }
     if (hits.length) show(Math.min(Math.max(at, 0), hits.length - 1), scroll); else count.textContent = pattern() ? '0/0' : tr('err.regex');
   }
 
@@ -123,51 +116,27 @@ window.createFind = (body, area) => {
     run(0); input.focus();
   }
 
-  // Über execCommand bleibt die Änderung mit Rückgängig (Strg/Cmd+Z im Textfeld) umkehrbar.
-  // Große Änderungen gehen direkt ins Textfeld; dann kommt false zurück.
-  function insert(start, end, text) {
-    const back = document.activeElement;
-    const undoable = Math.max(end - start, text.length) <= MAX_UNDOABLE;
-    area.focus();
-    area.setSelectionRange(start, end);
-    if (!undoable || !document.execCommand(text ? 'insertText' : 'delete', false, text)) {
-      area.setRangeText(text, start, end, 'end');
-      area.dispatchEvent(new Event('input'));
-    }
-    back?.focus();
-    return undoable;
-  }
-
   // Ersetzt den markierten Treffer und springt zum nächsten dahinter.
   function replaceOne() {
-    if (!area.isConnected || !hits.length) return;
-    const m = matches(area.value)[cur];
+    if (!editing() || !hits.length) return;
+    const m = matches(editor.value, cur + 1)[cur];
     if (!m) return;
     const text = replacement(m);
     const end = m.index + text.length;
-    insert(m.index, m.index + m[0].length, text);
+    editor.replace({ from: m.index, to: m.index + m[0].length, insert: text });
     run(cur, false); // bei großen Dateien nicht auf die Pause warten
-    const next = matches(area.value).findIndex((x) => x.index >= end);
-    show(Math.max(next, 0));
+    show(Math.max(hits.findIndex((x) => x.from >= end), 0));
   }
 
   // Ersetzt alle Treffer, auch die über der Markierungsgrenze, in einem Schritt.
   function replaceAll() {
-    if (!area.isConnected || !input.value) return;
-    const text = area.value;
-    const all = matches(text);
+    if (!editing() || !input.value) return;
+    const all = matches(editor.value);
     if (!all.length) return;
-    const start = all[0].index;
-    const last = all[all.length - 1];
-    const end = last.index + last[0].length;
-    const scroll = area.scrollTop;
-    // Aus den Treffern im ganzen Text zusammengesetzt, damit ^, $ und Lookarounds denselben Zusammenhang sehen.
-    const replaced = all.map((m, i) => (i ? text.slice(all[i - 1].index + all[i - 1][0].length, m.index) : '') + replacement(m)).join('');
-    const undoable = insert(start, end, replaced);
+    // Jeder Treffer einzeln: So bleiben Ansicht und Cursor stehen.
+    editor.replace(all.map((m) => ({ from: m.index, to: m.index + m[0].length, insert: replacement(m) })));
     run(cur, false);
-    area.scrollTop = scroll;
-    fit();
-    toast(tr(undoable ? 'preview.replaced' : 'preview.replacedNoUndo', all.length));
+    toast(tr('preview.replaced', all.length));
   }
 
   // Nach jedem Wechsel des Inhalts aufrufen.
@@ -186,7 +155,7 @@ window.createFind = (body, area) => {
 
   function close() {
     wanted = false; bar.hidden = true; clear();
-    body.querySelector('textarea, .markdown')?.focus();
+    body.querySelector('.cm-content, .markdown')?.focus();
   }
 
   input.addEventListener('keydown', (e) => {
@@ -197,14 +166,12 @@ window.createFind = (body, area) => {
     if (e.key !== 'Enter' || e.isComposing) return;
     e.preventDefault(); replaceOne();
   });
-  area.addEventListener('input', () => { // Beim Tippen nicht wegspringen.
-    if (area.value.length <= BIG || bar.hidden) return run(cur, false);
-    clear(); // Die alte Kopie passt nicht mehr zum Text.
+  editor.onChange(() => { // Beim Tippen nicht wegspringen.
+    if (editor.length <= BIG || bar.hidden) return run(cur, false);
+    clear(); // Die alten Treffer passen nicht mehr zum Text.
     clearTimeout(pending);
     pending = setTimeout(run, 400, cur, false);
   });
-  area.addEventListener('scroll', fit);
-  new ResizeObserver(fit).observe(area);
 
   return { bar, button, open, close, refresh, isOpen: () => !bar.hidden };
 };

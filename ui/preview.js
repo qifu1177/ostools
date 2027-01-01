@@ -37,6 +37,7 @@
 
   const el = $('#preview');
   const button = (icon, key, run, cls = '') => iconBtn(icon, key, run, `ib ${cls}`);
+  const editor = createEditor();
   const ui = {
     name: h('strong'),
     copy: button('copy', 'files.copyPath', () => api.copyText(file.path).then(() => toast(tr('files.pathCopied'))).catch((e) => toast(e.message))),
@@ -45,16 +46,16 @@
     save: button('save', 'preview.save', () => save().then(() => update(latest)), 'primary'),
     hint: h('p', { class: 'note', role: 'status' }),
     body: h('div', { class: 'preview-body' }),
-    area: h('textarea', { spellcheck: 'false', 'data-i18n-aria': 'preview.editor', oninput: () => status() }),
   };
-  const find = createFind(ui.body, ui.area);
+  editor.onChange(() => status());
+  const find = createFind(ui.body, editor);
   let full = false;     // Vorschau füllt das ganze Fenster
   ui.full = button('expand', 'preview.full', () => setFull(!full));
   const head = h('div', { class: 'preview-head' }, ui.name, ui.copy, find.button, ui.mode, ui.discard, ui.save, ui.full);
   el.replaceChildren(head, find.bar, ui.hint, ui.body);
   translate(el);
 
-  const dirty = () => (picture || office ? (picture ?? office).dirty() : doc !== null && doc.text !== undefined && ui.area.value !== doc.text);
+  const dirty = () => (picture || office ? (picture ?? office).dirty() : doc !== null && doc.text !== undefined && !editor.same(doc.text));
   const say = (node, key) => { node.dataset.i18n = key; node.textContent = key ? tr(key) : ''; };
   const message = (key) => { const p = h('p', { class: 'empty' }); say(p, key); ui.body.replaceChildren(p); find.refresh(); };
 
@@ -78,16 +79,16 @@
   async function render() {
     const mine = token;
     status();
-    if (!RENDERED.includes(kindOf(file.name)) || editing) { ui.body.replaceChildren(ui.area); find.refresh(); return; }
+    if (!RENDERED.includes(kindOf(file.name)) || editing) { editor.mount(ui.body); translate(ui.body); find.refresh(); return; }
     try {
       if (kindOf(file.name) === 'html') {
-        await api.preview.page(file.path, ui.area.value);
+        await api.preview.page(file.path, editor.value);
         if (mine !== token || editing) return;
         ui.body.replaceChildren(page());
         find.refresh();
         return;
       }
-      const html = await api.preview.markdown(ui.area.value);
+      const html = await api.preview.markdown(editor.value);
       if (mine !== token || editing) return;
       show(html);
     } catch (e) { showError(tr('preview.failed'), e); }
@@ -119,11 +120,11 @@
   async function edit(mine) {
     const read = await api.preview.readImage(file.path);
     if (mine !== token) return;
-    const editor = await createImageEditor(read.bytes, imageType(file.name), () => status(), () => update(latest));
+    const image = await createImageEditor(read.bytes, imageType(file.name), () => status(), () => update(latest));
     if (mine !== token) return;
-    picture = editor;
+    picture = image;
     doc = { mtime: read.mtime };
-    ui.body.replaceChildren(editor.el);
+    ui.body.replaceChildren(image.el);
     find.refresh();
     status();
   }
@@ -131,8 +132,8 @@
   async function editWord(mine) {
     const opened = await api.preview.docxOpen(file.path);
     if (mine !== token) return;
-    const editor = createDocxEditor(opened.html, () => status());
-    office = { ...editor, store: (path) => { const blocks = editor.blocks(); return (expected) => api.preview.docxSave(path, blocks, expected); } };
+    const word = createDocxEditor(opened.html, () => status());
+    office = { ...word, store: (path) => { const blocks = word.blocks(); return (expected) => api.preview.docxSave(path, blocks, expected); } };
     doc = { mtime: opened.mtime };
     ui.body.replaceChildren(office.el);
     find.refresh();
@@ -170,9 +171,8 @@
       if (kind === 'text' || RENDERED.includes(kind)) {
         const read = await api.preview.read(next.path);
         if (mine !== token) return;
-        ui.area.value = read.text;
-        doc = { ...read, text: ui.area.value };
-        ui.area.scrollTop = 0;
+        editor.load(read.text);
+        doc = { ...read, text: editor.snapshot() };
         await render();
       } else if (kind === 'docx' && editing) {
         await editWord(mine);
@@ -224,18 +224,19 @@
     if (saving) return false;
     if (!dirty()) return true;
     saving = true; status();
-    const text = ui.area.value;
+    const snapshot = editor.snapshot();
     const { path } = file;
     try {
       const image = picture ? await picture.encode() : null;
       const store = office?.store(path);
+      const text = image || store ? null : snapshot.toString();
       const put = image
         ? (expected) => api.preview.writeImage(path, image.bytes, expected)
         : store ?? ((expected) => api.preview.write(path, text, doc.crlf, expected));
       const done = await write(put, doc.mtime);
       if (!done) return false;
       image?.commit();
-      doc = image ? { mtime: done.mtime } : { ...doc, text, mtime: done.mtime };
+      doc = image ? { mtime: done.mtime } : { ...doc, text: snapshot, mtime: done.mtime };
       const same = latest?.path === file.path;
       file = { ...file, mtime: done.mtime, size: done.size };
       if (same) latest = file;
@@ -257,7 +258,6 @@
   }
 
   function discard() {
-    if (!picture && !office) ui.area.value = doc.text;
     // Neu lesen: Die Datei kann sich inzwischen geändert haben oder die Auswahl gewechselt sein.
     if (picture || office || latest?.path !== file.path) editing = false;
     load(latest);
@@ -297,7 +297,7 @@
       ui.body.replaceChildren();
       return true;
     },
-    focus() { (ui.body.querySelector('textarea, .markdown, .docx-p[contenteditable], td[contenteditable], .xlsx-grid, canvas, video, iframe') ?? ui.save).focus(); },
+    focus() { (ui.body.querySelector('.cm-content, .markdown, .docx-p[contenteditable], td[contenteditable], .xlsx-grid, canvas, video, iframe') ?? ui.save).focus(); },
   };
 
   // Läuft vor dem Tastaturkürzel-Handler in files.js (Skriptreihenfolge).

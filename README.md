@@ -272,9 +272,9 @@ Ist der Knopf „.*“ gedrückt, ist die Eingabe ein regulärer Ausdruck (`\d+`
 Ersetzungstext stehen dann `$1` oder `$<name>` für eine Gruppe, `$&` für den ganzen Treffer und `$$` für ein
 Dollarzeichen, `\n` für einen Zeilenumbruch, `\t` für einen Tab und `\\` für einen Backslash. Ohne den Knopf wird der Ersetzungstext wörtlich eingesetzt.
 Im Editor lässt sich der markierte Treffer (Enter im Ersetzen-Feld) oder alles auf einmal ersetzen; Strg+Z im Text
-macht das rückgängig. Ausnahme: Betrifft das Ersetzen mehr als 20 000 Zeichen (Spanne vom ersten bis zum letzten Treffer), lässt es sich
-nicht rückgängig machen; „Verwerfen“ stellt dann den gespeicherten Stand her. Bei Dateien über 1 MB (rund eine Million Zeichen) sucht die Lupe
-beim Tippen erst nach einer kurzen Pause neu. Je größer die Datei, desto träger reagiert der Editor.
+macht das rückgängig. Bei Dateien über 1 MB (rund eine Million Zeichen) sucht die Lupe beim Tippen erst nach einer kurzen Pause neu.
+Der Editor ([CodeMirror 6](https://codemirror.net/), MIT, `ui/codemirror-LICENSE.txt`) stellt nur den sichtbaren Ausschnitt dar und
+bleibt dadurch auch bei großen Dateien flüssig.
 In der Markdown-Ansicht werden Treffer nicht gefunden, die über eine Formatierungsgrenze reichen. Der
 Vollbild-Knopf vergrößert die Vorschau auf das ganze App-Fenster; hat ein PDF den Fokus, beendet nur der Knopf
 die Ansicht, nicht Esc.
@@ -296,6 +296,7 @@ die Ansicht, nicht Esc.
 - `src/term.rs`: Shell im Pseudoterminal (Oberfläche: `ui/terminal.js`)
 - `src/git.rs`: Git-Befehle aufrufen und auswerten (Oberfläche: `ui/git.js`)
 - `tests/core.rs`: Tests für `net`, `files`, `archive`, `preview`, `docx`, `xlsx`, `term`, `git` und `api`
+- `ui/editor.js`: Texteditor der Vorschau auf CodeMirror (`ui/codemirror.js`, fertig gebündelt), Suche in `ui/find.js`
 - `ui/i18n.js`: alle Texte in drei Sprachen. Das Backend schickt nur Schlüssel (`msg()` in `src/lib.rs`).
 - `ui/`: Oberfläche. `bridge.js` stellt `window.api` bereit, `dnd.js` übernimmt Ziehen und Ablegen.
   Schrift: Archivo (SIL Open Font License)

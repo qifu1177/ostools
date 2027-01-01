@@ -113,7 +113,7 @@
 
   document.documentElement.classList.toggle('mac', platform === 'darwin');
   // Kein Browser-Kontextmenü und kein Neuladen der Oberfläche
-  document.addEventListener('contextmenu', (e) => { if (!e.target.closest('input, textarea')) e.preventDefault(); });
+  document.addEventListener('contextmenu', (e) => { if (!e.target.closest('input, textarea, .cm-content')) e.preventDefault(); });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'F5' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'r')) e.preventDefault();
   });

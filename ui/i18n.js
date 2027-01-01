@@ -407,7 +407,6 @@ const TEXTS = {
   'preview.replace': ['Ersetzen', 'Replace', '替换'],
   'preview.replaceAll': ['Alle ersetzen', 'Replace all', '全部替换'],
   'preview.replaced': ['{0} Treffer ersetzt.', 'Matches replaced: {0}', '已替换 {0} 处。'],
-  'preview.replacedNoUndo': ['{0} Treffer ersetzt. Rückgängig ist bei so großen Änderungen nicht möglich, aber „Verwerfen“ stellt den gespeicherten Stand her.', 'Matches replaced: {0}. Changes this large cannot be undone, but “Discard” restores the saved version.', '已替换 {0} 处。如此大的更改无法撤销，但“放弃”可恢复已保存的内容。'],
   'preview.full': ['Vollbild', 'Full screen', '全屏'],
   'preview.fullExit': ['Vollbild beenden (Esc)', 'Exit full screen (Esc)', '退出全屏 (Esc)'],
   'preview.saving': ['Wird noch gespeichert …', 'Still saving …', '正在保存 …'],
