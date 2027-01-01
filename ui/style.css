@@ -477,6 +477,10 @@ dialog p { white-space: pre-wrap; }
 .xlsx-grid td.formula { font-style: italic; }
 .xlsx-grid td.locked { background: var(--shallow); color: var(--ink-2); }
 .xlsx-grid td.edited { background: var(--land); }
+/* Der Rand hält angesprungene Treffer unter den fest stehenden Kopfzeilen frei. */
+.xlsx-grid td { scroll-margin: 28px 0 0 64px; }
+.xlsx-grid td.find-hit { background: var(--land); box-shadow: inset 0 0 0 1px var(--mark); }
+.xlsx-grid td.find-hit.current { outline: 2px solid var(--mark); outline-offset: -2px; }
 .xlsx-grid td:focus { outline: 2px solid var(--mark); outline-offset: -2px; text-overflow: clip; }
 .xlsx-pager span { display: flex; align-items: center; gap: 4px; }
 .xlsx-pager { flex: none; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 24px; padding: 4px 8px; border-top: 1px solid var(--coast); }

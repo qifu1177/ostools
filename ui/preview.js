@@ -146,7 +146,7 @@
     const opened = await api.preview.xlsxOpen(file.path);
     if (mine !== token) return;
     const view = createXlsxView(opened.sheets, {
-      editing, start: sheet, startPage: sheetPage, startColPage: sheetColPage, changed: () => status(),
+      editing, start: sheet, startPage: sheetPage, startColPage: sheetColPage, changed: () => { status(); find.update(); },
       onShow: (i, at, atCol) => { sheet = i; sheetPage = at; sheetColPage = atCol; },
     });
     if (editing) {

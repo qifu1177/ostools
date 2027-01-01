@@ -267,6 +267,10 @@ Zeilen); unter der Tabelle lässt sich blättern oder ein Zeilen- bzw. Spaltenbe
 werden nicht dargestellt, Zahlenformate nur für Datum und Prozent. Das ältere Format `.xls` wird nicht unterstützt.
 Entpackt darf ein Blatt bis zu 32 MB XML umfassen, alle Blätter zusammen bis zu 64 MB.
 
+Die Lupe (Strg+F) durchsucht alle Blätter zeilenweise und springt zu Blatt und Seite des Treffers, mit höchstens 2000
+Treffern und wie im Text wahlweise mit regulärem Ausdruck. Gesucht wird im angezeigten bzw. geänderten Zellinhalt, bei
+Formeln also im Ergebnis. Ersetzen gibt es in Excel-Dateien nicht.
+
 HTML wird als Seite gezeigt, „Bearbeiten“ wechselt zum Quelltext. JavaScript läuft, auch aus dem Internet geladenes;
 die Seite kommt dabei weder an die App noch kann sie den Inhalt von Dateien per `fetch` lesen. Deshalb stehen
 `localStorage`, Cookies, `fetch` auf Nachbardateien und ES-Module (`type="module"`) nicht zur Verfügung. Formulare werden

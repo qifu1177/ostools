@@ -24,6 +24,8 @@ window.createXlsxView = (sheets, { editing, start = 0, startPage = 0, startColPa
   let page = 0;
   let colPage = 0;
   let cells = new Map(); // Zellen des gezeigten Blatts
+  let found = new Set(); // Suchtreffer als "Blatt,Zeile,Spalte"
+  let current = null;    // angesprungener Treffer
 
   const pageSize = () => Math.min(PAGE_ROWS, Math.floor(PAGE_CELLS / Math.min(PAGE_COLS, sheets[active].cols)));
   const pageCount = () => Math.max(1, Math.ceil(sheets[active].rows / pageSize()));
@@ -103,6 +105,51 @@ window.createXlsxView = (sheets, { editing, start = 0, startPage = 0, startColPa
       h('tbody', {}, Array.from({ length: end - first }, (_, i) => line(first + i))));
   }
 
+  const keyOf = (hit) => `${hit.sheet},${hit.row},${hit.col}`;
+  const cellAt = (row, col) => $(`td[data-row="${row}"][data-col="${col}"]`, grid);
+
+  // Markiert die Treffer auf der gezeigten Seite.
+  function paint() {
+    for (const td of grid.querySelectorAll('td.find-hit')) td.classList.remove('find-hit', 'current');
+    for (const key of found) {
+      const [index, row, col] = key.split(',').map(Number);
+      if (index === active) cellAt(row, col)?.classList.add('find-hit', ...(key === current ? ['current'] : []));
+    }
+  }
+
+  // Treffer in allen Blättern, zeilenweise; `test` prüft den angezeigten bzw. geänderten Zelltext.
+  function search(test, limit) {
+    const hits = [];
+    for (const [index, sheet] of sheets.entries()) {
+      const texts = new Map(sheet.cells.map((c) => [`${c.row},${c.col}`, c]));
+      for (const e of edits.values()) if (e.sheet === index) texts.set(`${e.row},${e.col}`, { row: e.row, col: e.col, text: e.value });
+      // Neu gefüllte Zellen hängen hinten an und gehören an ihren Platz.
+      const list = [...texts.values()].sort((a, b) => a.row - b.row || a.col - b.col);
+      for (const { row, col, text } of list) {
+        if (!text || !test(text)) continue;
+        // Von verbundenen Zellen überdeckter Inhalt ist nicht zu sehen.
+        const hidden = sheet.merges.some(([r, c, height, width]) => row >= r && row < r + height && col >= c && col < c + width && (row !== r || col !== c));
+        if (!hidden && hits.push({ sheet: index, row, col }) >= limit) return hits;
+      }
+    }
+    return hits;
+  }
+
+  function mark(hits, cur) {
+    found = new Set(hits.map(keyOf));
+    current = hits[cur] ? keyOf(hits[cur]) : null;
+    paint();
+  }
+
+  // Wechselt zu Blatt und Seite des Treffers und rollt ihn ins Bild.
+  function reveal({ sheet, row, col }) {
+    if (sheet !== active) show(sheet);
+    const to = Math.floor(row / pageSize());
+    const toCol = Math.floor(col / PAGE_COLS);
+    if (to !== page || toCol !== colPage) turn(to, toCol);
+    cellAt(row, col)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+
   function turn(to, toCol = colPage) {
     const sheet = sheets[active];
     const size = pageSize();
@@ -120,6 +167,7 @@ window.createXlsxView = (sheets, { editing, start = 0, startPage = 0, startColPa
     colRanges.value = String(colPage);
     prevCols.disabled = colPage === 0;
     nextCols.disabled = colPage === colPageCount() - 1;
+    paint();
   }
 
   function show(index, at = 0, atCol = 0) {
@@ -144,6 +192,7 @@ window.createXlsxView = (sheets, { editing, start = 0, startPage = 0, startColPa
 
   tabs.append(...sheets.map((sheet, i) => h('button', { type: 'button', role: 'tab', onclick: () => show(i) }, sheet.name)));
   show(active, startPage, startColPage);
+  el.finder = { search, mark, reveal }; // für ui/find.js
 
   return { el, changes: () => [...edits.values()], dirty: () => edits.size > 0 };
 };
