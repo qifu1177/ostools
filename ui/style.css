@@ -493,16 +493,18 @@ dialog p { white-space: pre-wrap; }
 /* PowerPoint-Dateien */
 .pptx { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 4px 16px 24px; overflow-wrap: anywhere; }
 .pptx h4 { margin: 14px 0 4px; color: var(--ink-2); font-size: 12px; font-weight: 400; }
-.pptx-slide { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 16px; border: 1px solid var(--coast); }
-.pptx-title, .pptx-text { align-self: stretch; }
-.pptx-title { font-size: 1.4em; font-weight: 700; }
-.pptx-p { min-height: 1.5em; padding: 0 2px; white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
-.pptx-p[contenteditable]:hover { background: var(--shallow); }
-.pptx-p.edited { background: var(--land); }
-.pptx-p.locked { color: var(--ink-2); border-left: 3px solid var(--coast); padding-left: 6px; }
-.pptx-p[data-level='1'] { margin-left: 2em; }
-.pptx-p[data-level='2'] { margin-left: 4em; }
-.pptx-p[data-level='3'] { margin-left: 6em; }
-.pptx img { max-width: 100%; }
-.pptx table { width: auto; table-layout: auto; border-collapse: collapse; }
-.pptx td { position: static; height: auto; min-width: 3em; padding: 4px 10px; border: 1px solid var(--coast); white-space: normal; box-shadow: none; color: var(--ink); vertical-align: top; }
+/* Folien haben ihre eigenen Farben, unabhängig vom Thema der App. */
+.pptx-slide { position: relative; overflow: hidden; container-type: inline-size; background: #fff; color: #000; outline: 1px solid var(--coast); font-family: Calibri, Carlito, sans-serif; }
+.pptx-shape { box-sizing: border-box; margin: 0; background-size: 100% 100%; }
+.pptx-text { display: flex; flex-direction: column; }
+.pptx-p { position: relative; flex: none; min-height: 1.2em; white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
+.pptx-p[data-bullet]::before { content: attr(data-bullet); display: inline-block; min-width: var(--hang); padding-right: .25em; box-sizing: border-box; text-indent: 0; }
+.pptx-p[contenteditable]:hover { outline: 1px dashed #7a8a99; }
+.pptx-p.edited { outline: 2px solid #d99a00; }
+.pptx-p.locked { outline: 1px dotted #7a8a99; }
+.pptx-image { overflow: hidden; }
+.pptx-image img { position: absolute; max-width: none; }
+.pptx-line { overflow: visible; min-width: 1px; min-height: 1px; }
+.pptx-missing { display: flex; align-items: center; justify-content: center; border: 1px dashed #7a8a99; color: #556; font-size: 2cqw; }
+.pptx table { table-layout: fixed; border-collapse: collapse; }
+.pptx td { position: static; height: auto; padding: .5cqw 1cqw; border: 1px solid #a9b4c0; white-space: normal; box-shadow: none; color: inherit; vertical-align: top; overflow: visible; }

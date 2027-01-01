@@ -168,7 +168,7 @@
     const opened = await api.preview.pptxOpen(file.path, force());
     if (mine !== token) return;
     if (!opened.slides.length) { message('preview.empty'); return; }
-    const view = createPptxView(opened.slides, { editing, changed: () => { status(); find.update(); } });
+    const view = createPptxView(opened, { editing, changed: () => { status(); find.update(); } });
     if (editing) {
       office = { ...view, store: (path) => { const changes = view.changes(); const big = force(); return (expected) => api.preview.pptxSave(path, changes, expected, big); } };
       doc = { mtime: opened.mtime };

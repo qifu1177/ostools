@@ -387,6 +387,7 @@ const TEXTS = {
   'xlsx.protected': ['Dieses Blatt ist geschützt und lässt sich nicht bearbeiten.', 'This sheet is protected and cannot be edited.', '此工作表受保护，无法编辑。'],
   'xlsx.formulas': ['Formeln rechnet erst Excel neu; bis dahin zeigen sie alte Ergebnisse.', 'Formulas are recalculated by Excel only; until then they show old results.', '公式需在 Excel 中重新计算，在此之前显示旧结果。'],
   'pptx.slide': ['Folie {0}', 'Slide {0}', '幻灯片 {0}'],
+  'pptx.missing': ['Nicht darstellbar', 'Cannot be displayed', '无法显示'],
   'preview.title': ['Vorschau', 'Preview', '预览'],
   'preview.titleKey': ['Vorschau (F3)', 'Preview (F3)', '预览 (F3)'],
   'preview.none': ['Wähle eine einzelne Datei.', 'Select a single file.', '请选择一个文件。'],

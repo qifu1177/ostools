@@ -2254,11 +2254,11 @@ fn folie(slide: usize, id: usize, text: &str) -> pptx::Change {
     pptx::Change { slide, id, text: text.into() }
 }
 
-fn absaetze(shape: &pptx::Shape) -> &[pptx::Para] {
-    match shape {
+fn absaetze(item: &pptx::Item) -> &[pptx::Para] {
+    match &item.shape {
         pptx::Shape::Text { paras, .. } => paras,
-        pptx::Shape::Table { rows } => &rows[0][0].paras,
-        pptx::Shape::Image { .. } => &[],
+        pptx::Shape::Table { rows, .. } => &rows[0][0].paras,
+        _ => &[],
     }
 }
 
@@ -2267,15 +2267,16 @@ fn pptx_liefert_folien_in_reihenfolge() {
     let t = Tmp::new();
     let opened = pptx::open(&powerpoint_datei(&t)).unwrap();
     assert_eq!(opened.slides.len(), 2);
-    let first = &opened.slides[0];
-    assert!(matches!(first[0], pptx::Shape::Text { title: true, .. }));
+    let first = &opened.slides[0].shapes;
+    assert!(matches!(first[0].shape, pptx::Shape::Text { title: true, .. }));
     assert_eq!(absaetze(&first[0])[0].text, "Hallo Welt");
     let body = absaetze(&first[1]);
     assert_eq!((body[0].id, body[0].level, body[0].locked), (1, 1, false));
     assert!(body[1].locked);
-    assert!(matches!(&first[2], pptx::Shape::Table { rows } if rows[0].len() == 1 && rows[0][0].cols == 2));
-    assert!(matches!(&first[3], pptx::Shape::Image { src } if src.starts_with("data:image/png;base64,")));
-    assert_eq!(absaetze(&opened.slides[1][0])[0].text, "Zweite");
+    assert!(matches!(&first[2].shape, pptx::Shape::Table { rows, .. } if rows[0].len() == 1 && rows[0][0].cols == 2));
+    assert!(matches!(first[3].shape, pptx::Shape::Image { image: 0, .. }));
+    assert!(opened.images[0].starts_with("data:image/png;base64,"));
+    assert_eq!(absaetze(&opened.slides[1].shapes[0])[0].text, "Zweite");
 }
 
 #[test]
@@ -2297,9 +2298,9 @@ fn pptx_speichert_nur_geaenderten_text() {
     assert!(xml.contains("<p:timing/>") && xml.contains(r#"<a:fld type="slidenum">"#), "{xml}");
     assert_eq!(teil(&file, "ppt/slides/slide1.xml"), other);
     let opened = pptx::open(&path).unwrap();
-    assert_eq!(absaetze(&opened.slides[0][0])[0].text, "Hallo schöne <Welt>");
-    assert_eq!(absaetze(&opened.slides[0][1])[0].text, "Punkt\neins");
-    assert_eq!(absaetze(&opened.slides[0][2])[0].text, "");
+    assert_eq!(absaetze(&opened.slides[0].shapes[0])[0].text, "Hallo schöne <Welt>");
+    assert_eq!(absaetze(&opened.slides[0].shapes[1])[0].text, "Punkt\neins");
+    assert_eq!(absaetze(&opened.slides[0].shapes[2])[0].text, "");
 }
 
 #[test]
@@ -2317,4 +2318,47 @@ fn pptx_lehnt_gesperrtes_veraltetes_und_fremdes_ab() {
     assert_eq!(fs::read(&path).unwrap(), before);
     fs::write(t.p("a/kaputt.pptx"), "kein Archiv").unwrap();
     assert_eq!(pptx::open(&t.s("a/kaputt.pptx")).unwrap_err(), "err.not_pptx");
+}
+
+/// Lage, Farben und Schriftformat kommen aus Layout, Master und Design.
+#[test]
+fn pptx_erbt_lage_und_format() {
+    let t = Tmp::new();
+    let ns = r#"xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships""#;
+    let rels = |kind: &str, target: &str| format!(r#"<Relationships><Relationship Id="rId1" Type="x/{kind}" Target="{target}"/></Relationships>"#);
+    let part = |root: &str, tree: &str, extra: &str| format!(r#"<p:{root} {ns}><p:cSld><p:spTree>{tree}</p:spTree></p:cSld>{extra}</p:{root}>"#);
+    let xfrm = |x: u32| format!(r#"<a:xfrm><a:off x="{x}" y="20"/><a:ext cx="300" cy="40"/></a:xfrm>"#);
+    let title = r#"<p:nvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr>"#;
+    let slide = part("sld", &format!(r#"<p:sp>{title}<p:spPr/><p:txBody><a:p><a:r><a:t>Titel</a:t></a:r></a:p></p:txBody></p:sp><p:grpSp><p:grpSpPr><a:xfrm><a:off x="100" y="100"/><a:ext cx="200" cy="200"/><a:chOff x="0" y="0"/><a:chExt cx="100" cy="100"/></a:xfrm></p:grpSpPr><p:sp><p:spPr><a:xfrm><a:off x="10" y="10"/><a:ext cx="50" cy="50"/></a:xfrm><a:solidFill><a:schemeClr val="accent1"><a:lumMod val="50000"/></a:schemeClr></a:solidFill></p:spPr><p:txBody><a:p/></p:txBody></p:sp></p:grpSp>"#), "");
+    let layout = part("sldLayout", &format!(r#"<p:sp>{title}<p:spPr>{}</p:spPr></p:sp><p:sp><p:spPr>{}</p:spPr><p:txBody><a:p><a:r><a:t>Fest</a:t></a:r></a:p></p:txBody></p:sp>"#, xfrm(111), xfrm(5)), "");
+    let master = part("sldMaster", &format!(r#"<p:sp>{title}<p:spPr>{}</p:spPr></p:sp>"#, xfrm(999)), r#"<p:clrMap bg1="lt1" tx1="dk1"/><p:txStyles><p:titleStyle><a:lvl1pPr algn="ctr"><a:defRPr sz="4400"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mj-lt"/></a:defRPr></a:lvl1pPr></p:titleStyle></p:txStyles>"#);
+    let theme = format!(r#"<a:theme {ns}><a:themeElements><a:clrScheme><a:dk1><a:srgbClr val="102030"/></a:dk1><a:accent1><a:srgbClr val="FF0000"/></a:accent1></a:clrScheme><a:fontScheme><a:majorFont><a:latin typeface="Georgia"/></a:majorFont></a:fontScheme></a:themeElements></a:theme>"#);
+    let presentation = format!(r#"<p:presentation {ns}><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="1000" cy="500"/></p:presentation>"#);
+    docx_datei(
+        &t.p("a/v.pptx"),
+        &[
+            ("ppt/presentation.xml", presentation.as_bytes()),
+            ("ppt/_rels/presentation.xml.rels", rels("slide", "slides/slide1.xml").as_bytes()),
+            ("ppt/slides/slide1.xml", slide.as_bytes()),
+            ("ppt/slides/_rels/slide1.xml.rels", rels("slideLayout", "../slideLayouts/l.xml").as_bytes()),
+            ("ppt/slideLayouts/l.xml", layout.as_bytes()),
+            ("ppt/slideLayouts/_rels/l.xml.rels", rels("slideMaster", "../slideMasters/m.xml").as_bytes()),
+            ("ppt/slideMasters/m.xml", master.as_bytes()),
+            ("ppt/slideMasters/_rels/m.xml.rels", rels("theme", "../theme/t.xml").as_bytes()),
+            ("ppt/theme/t.xml", theme.as_bytes()),
+        ],
+    );
+    let opened = pptx::open(&t.s("a/v.pptx")).unwrap();
+    assert_eq!((opened.width, opened.height), (1000.0, 500.0));
+    let shapes = &opened.slides[0].shapes;
+    // Zuerst die feste Form des Layouts, dann Titel und Gruppeninhalt der Folie.
+    assert_eq!(shapes.iter().map(|s| s.fixed).collect::<Vec<_>>(), [true, false, false]);
+    assert_eq!(shapes[1].frame.unwrap().x, 111.0);
+    let para = &absaetze(&shapes[1])[0];
+    assert_eq!(para.align, "ctr");
+    let font = &para.runs[0].font;
+    assert_eq!((font.size, font.color.as_deref(), font.family.as_deref()), (Some(44.0), Some("#102030"), Some("Georgia")));
+    let frame = shapes[2].frame.unwrap();
+    assert_eq!((frame.x, frame.y, frame.w, frame.h), (120.0, 120.0, 100.0, 100.0));
+    assert!(matches!(&shapes[2].shape, pptx::Shape::Text { fill: Some(f), .. } if f == "#800000"));
 }

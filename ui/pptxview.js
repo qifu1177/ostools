@@ -1,9 +1,13 @@
 'use strict';
-// Folienansicht für PowerPoint-Dateien: je Folie Texte, Tabellen und Bilder untereinander, ohne das Folienlayout.
-// Beim Bearbeiten ist jeder Absatz ein Eingabefeld.
-// Folien in der Form von pptx::Shape; `changes()` liefert die Form von pptx::Change.
-window.createPptxView = (slides, { editing, changed = () => {} }) => {
+// Folienansicht für PowerPoint-Dateien: jede Folie maßstäblich, mit Formen an ihrer Position, Farben und Textformaten.
+// Beim Bearbeiten ist jeder Absatz der Folie ein Eingabefeld; Inhalte aus Layout und Master bleiben fest.
+// Daten in der Form von pptx::Opened; `changes()` liefert die Form von pptx::Change.
+window.createPptxView = ({ width, height, slides, images }, { editing, changed = () => {} }) => {
   const edits = new Map(); // "Folie,Absatz" → { slide, id, text }
+  // Alle Längen beziehen sich auf die Folienbreite, so skaliert die Folie mit dem Fenster.
+  const u = (emu) => `${(emu / width) * 100}cqw`;
+  const pt = (points) => u(points * 12700);
+  const picture = (index) => (index == null ? '' : `url("${images[index]}")`);
 
   // Ein <br> am Ende ist nur der Platzhalter für die leere letzte Zeile.
   function content(p) {
@@ -32,10 +36,38 @@ window.createPptxView = (slides, { editing, changed = () => {} }) => {
     p.dispatchEvent(new Event('input'));
   }
 
-  function paragraph(slide, para) {
-    const p = h('div', { class: `pptx-p${para.locked && editing ? ' locked' : ''}`, 'data-level': para.level }, para.text);
+  const fontStyle = (font) => ({
+    fontSize: font.size ? pt(font.size) : '',
+    color: font.color ?? '',
+    fontWeight: font.bold ? '700' : '400',
+    fontStyle: font.italic ? 'italic' : 'normal',
+    textDecoration: font.underline ? 'underline' : '',
+    fontFamily: font.family ? `"${font.family.replace(/["\\]/g, '')}", sans-serif` : '',
+  });
+
+  const ALIGN = { ctr: 'center', r: 'right', just: 'justify' };
+
+  function paragraphElement(para, locked) {
+    const style = {
+      ...fontStyle(para.font),
+      textDecoration: '',
+      textAlign: ALIGN[para.align] ?? 'left',
+      paddingLeft: u(para.margin),
+      textIndent: u(para.indent),
+      lineHeight: String((para.spacing ?? 1) * 1.2),
+      marginTop: pt(para.before),
+      marginBottom: pt(para.after),
+    };
+    const runs = para.runs.map((run) => h('span', { style: fontStyle(run) }, run.text));
+    const p = h('div', { class: `pptx-p${locked ? ' locked' : ''}`, 'data-bullet': para.bullet, style }, runs);
+    p.style.setProperty('--hang', u(Math.max(0, -para.indent)));
     if (!para.text || para.text.endsWith('\n')) p.append(h('br'));
-    if (!editing) return p;
+    return p;
+  }
+
+  function paragraph(slide, para, fixed) {
+    const p = paragraphElement(para, editing && !fixed && para.locked);
+    if (!editing || fixed) return p;
     if (para.locked) { p.title = tr('preview.locked'); return p; }
     p.setAttribute('contenteditable', 'plaintext-only');
     p.addEventListener('input', () => {
@@ -56,17 +88,91 @@ window.createPptxView = (slides, { editing, changed = () => {} }) => {
     return p;
   }
 
-  function shape(slide, item) {
-    if (item.kind === 'image') return h('img', { src: item.src, alt: '' });
-    const paragraphs = (list) => list.map((para) => paragraph(slide, para));
-    if (item.kind === 'text') return h('div', { class: item.title ? 'pptx-title' : 'pptx-text' }, paragraphs(item.paras));
-    return h('table', {}, h('tbody', {}, item.rows.map((row) => h('tr', {},
-      row.map((cell) => h('td', { colspan: cell.cols, rowspan: cell.rows }, paragraphs(cell.paras)))))));
+  // Formen ohne Lageangabe stehen untereinander.
+  const place = (frame) => (frame ? {
+    position: 'absolute', left: u(frame.x), top: u(frame.y), width: u(frame.w), height: u(frame.h),
+    transform: frame.rot ? `rotate(${frame.rot}deg)` : '',
+  } : { position: 'relative' });
+
+  const border = (line) => (line ? `max(1px, ${u(line.width)}) solid ${line.color}` : '');
+
+  function radius(item) {
+    if (item.geometry === 'ellipse') return '50%';
+    if (item.geometry === 'roundRect' && item.frame) return u(Math.min(item.frame.w, item.frame.h) / 6);
+    return '';
   }
 
-  const el = h('div', { class: 'pptx', tabindex: '0' }, slides.map((shapes, i) => h('section', {},
-    h('h4', {}, tr('pptx.slide', i + 1)),
-    h('div', { class: 'pptx-slide' }, shapes.map((item) => shape(i, item))))));
+  function textBox(slide, item) {
+    const [left, top, right, bottom] = item.inset;
+    const style = {
+      ...place(item.frame),
+      background: item.fill ?? '',
+      backgroundImage: item.image == null ? (item.fill?.startsWith('linear') ? item.fill : '') : picture(item.image),
+      border: border(item.line),
+      borderRadius: radius(item),
+      padding: [top, right, bottom, left].map(u).join(' '),
+      justifyContent: { ctr: 'center', b: 'flex-end' }[item.anchor] ?? 'flex-start',
+      whiteSpace: item.wrap ? '' : 'pre',
+    };
+    return h('div', { class: 'pptx-shape pptx-text', style }, item.paras.map((para) => paragraph(slide, para, item.fixed)));
+  }
+
+  function table(slide, item) {
+    const cell = (data) => h('td', { colspan: data.cols, rowspan: data.rows, style: { background: data.fill ?? '' } },
+      data.paras.map((para) => paragraph(slide, para, item.fixed)));
+    const style = { ...place(item.frame), height: '' };
+    return h('table', { class: 'pptx-shape', style },
+      h('colgroup', {}, item.widths.map((w) => h('col', { style: { width: u(w) } }))),
+      h('tbody', {}, item.rows.map((row, i) => h('tr', { style: { height: u(item.heights[i] ?? 0) } }, row.map(cell)))));
+  }
+
+  function image(item) {
+    const [left, top, right, bottom] = item.crop;
+    const wide = 1 - left - right;
+    const high = 1 - top - bottom;
+    const img = h('img', { src: images[item.image], alt: '', style: {
+      width: `${100 / wide}%`, height: `${100 / high}%`, left: `${(-left / wide) * 100}%`, top: `${(-top / high) * 100}%`,
+    } });
+    const flip = item.frame && (item.frame.flip_h || item.frame.flip_v)
+      ? ` scale(${item.frame.flip_h ? -1 : 1}, ${item.frame.flip_v ? -1 : 1})` : '';
+    const style = place(item.frame);
+    return h('div', { class: 'pptx-shape pptx-image', style: { ...style, transform: `${style.transform ?? ''}${flip}` } }, img);
+  }
+
+  function connector(item) {
+    const box = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    box.setAttribute('class', 'pptx-shape pptx-line');
+    Object.assign(box.style, place(item.frame));
+    const line = document.createElementNS(box.namespaceURI, 'line');
+    const [x1, x2] = item.frame?.flip_h ? ['100%', '0'] : ['0', '100%'];
+    const [y1, y2] = item.frame?.flip_v ? ['100%', '0'] : ['0', '100%'];
+    for (const [name, value] of Object.entries({ x1, y1, x2, y2 })) line.setAttribute(name, value);
+    line.style.stroke = item.line.color;
+    line.style.strokeWidth = `max(1px, ${u(item.line.width)})`;
+    box.append(line);
+    return box;
+  }
+
+  function shape(slide, item) {
+    if (item.kind === 'text') return textBox(slide, item);
+    if (item.kind === 'table') return table(slide, item);
+    if (item.kind === 'image') return image(item);
+    if (item.kind === 'connector') return connector(item);
+    return h('div', { class: 'pptx-shape pptx-missing', style: place(item.frame) }, tr('pptx.missing'));
+  }
+
+  function slideElement(slide, i) {
+    const style = {
+      aspectRatio: `${width} / ${height}`,
+      background: slide.fill ?? '',
+      backgroundImage: slide.image == null ? (slide.fill?.startsWith('linear') ? slide.fill : '') : picture(slide.image),
+    };
+    return h('section', {},
+      h('h4', {}, tr('pptx.slide', i + 1)),
+      h('div', { class: 'pptx-slide', style }, slide.shapes.map((item) => shape(i, item))));
+  }
+
+  const el = h('div', { class: 'pptx', tabindex: '0' }, slides.map(slideElement));
 
   // ---------- Suche (ui/find.js) ----------
   function search(matches, limit) {

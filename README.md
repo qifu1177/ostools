@@ -283,9 +283,14 @@ Die Lupe (Strg+F) durchsucht alle Blätter zeilenweise und springt zu Blatt und 
 Treffern und wie im Text wahlweise mit regulärem Ausdruck. Gesucht wird im angezeigten bzw. geänderten Zellinhalt, bei
 Formeln also im Ergebnis. Ersetzen gibt es in Excel-Dateien nicht.
 
-PowerPoint-Dateien (.pptx, .pptm, .ppsx) werden Folie für Folie untereinander angezeigt: Texte, Tabellen und Bilder
-(PNG, JPEG, GIF) in der Reihenfolge, in der sie in der Datei stehen. Das Folienlayout, Farben, Schriften, Diagramme,
-SmartArt, Notizen und die Inhalte des Folienmasters werden nicht dargestellt. „Bearbeiten“ macht den Text der Absätze
+PowerPoint-Dateien (.pptx, .pptm, .ppsx) werden Folie für Folie untereinander im Originallayout angezeigt,
+maßstäblich zur Fensterbreite: Texte, Tabellen, Bilder und Linien an ihrer Position, mit Hintergründen, Füllfarben,
+Schriften, Ausrichtung und Aufzählungszeichen, auch soweit sie aus Folienlayout, Master und Design stammen. Die
+Ansicht ist eine Annäherung: Diagramme und SmartArt erscheinen als Platzhalter, andere Formen als Rechteck, Ellipse
+oder abgerundetes Rechteck; Animationen, Schatten, Notizen und die meisten Tabellenvorlagen fehlen. Nicht installierte
+Schriften werden ersetzt, dadurch kann der Umbruch abweichen.
+Inhalte aus Folienlayout und Master lassen sich nicht bearbeiten.
+„Bearbeiten“ macht den Text der Absätze
 änderbar; Enter fügt einen Zeilenumbruch ein. Folien, Absätze und Formen lassen sich nicht anlegen oder löschen.
 Beim Speichern werden nur geänderte Absätze neu geschrieben. Der unveränderte Anfang und Schluss eines Absatzes
 behalten ihr Format, der geänderte Teil dazwischen bekommt das Format der Stelle, an der er beginnt. Absätze mit
@@ -324,6 +329,7 @@ die Ansicht, nicht Esc.
 - `src/xlsx.rs`: Excel-Dateien für die Vorschau lesen (Oberfläche: `ui/xlsxedit.js`)
 - `src/xlsx_edit.rs`: geänderte Zellen in Excel-Dateien speichern
 - `src/pptx.rs`: PowerPoint-Dateien lesen und geänderte Absätze speichern (Oberfläche: `ui/pptxview.js`)
+- `src/pptx_style.rs`: Farben, Lage der Formen und Textformate der Folien
 - `src/api.rs`: HTTP-Anfragen senden, Swagger/OpenAPI einlesen (Oberfläche: `ui/apitest.js`)
 - `src/browser.rs`: Adresszeile und erlaubte Adressen des Web-Browsers (Oberfläche: `ui/browser.js`)
 - `src/term.rs`: Shell im Pseudoterminal (Oberfläche: `ui/terminal.js`)
