@@ -14,10 +14,11 @@ window.createSqliteView = (path, name, first) => {
   const input = h('textarea', { rows: '4', spellcheck: 'false', autocapitalize: 'off', 'data-i18n-aria': 'sqlite.sql', 'data-i18n-placeholder': 'sqlite.sql' });
   const go = iconBtn('play', 'sqlite.run', () => run(), 'ib primary');
   const stop = iconBtn('stop', 'dialog.cancel', () => api.cancel(job).catch(() => {}), 'ib');
+  const csv = iconBtn('save', 'sqlite.export', () => exportCsv(), 'ib');
   const note = h('p', { class: 'sqlite-note', role: 'status' });
   const grid = h('div', { class: 'xlsx-grid', tabindex: '0' });
   const el = h('div', { class: 'sqlite' },
-    h('div', { class: 'sqlite-bar' }, picker, go, stop), columns, input, note, grid);
+    h('div', { class: 'sqlite-bar' }, picker, go, csv, stop), columns, input, note, grid);
   stop.disabled = true;
 
   input.addEventListener('keydown', (e) => {
@@ -85,7 +86,7 @@ window.createSqliteView = (path, name, first) => {
   async function run() {
     const sql = input.value;
     if (busy || !sql.trim()) return;
-    busy = true; go.disabled = true;
+    busy = true; go.disabled = csv.disabled = true;
     grid.replaceChildren();
     try {
       let answer;
@@ -102,9 +103,26 @@ window.createSqliteView = (path, name, first) => {
     } catch (e) {
       note.textContent = tr(e.message);
     } finally {
-      busy = false; go.disabled = false;
+      busy = false; go.disabled = csv.disabled = false;
       // Auch nach einem Fehler: Frühere Anweisungen können schon gewirkt haben.
       if (writing && alive) { writing = false; refresh(); }
+    }
+  }
+
+  // Führt das SQL erneut aus (nur lesend) und speichert das ganze Ergebnis neben der Datenbank.
+  async function exportCsv() {
+    const sql = input.value;
+    if (busy || !sql.trim()) return;
+    busy = true; go.disabled = csv.disabled = true; stop.disabled = false;
+    job = crypto.randomUUID();
+    note.textContent = tr('sqlite.running');
+    try {
+      const done = await api.preview.sqliteExport(job, path, sql);
+      note.textContent = tr('sqlite.exported', done.name, done.rows);
+    } catch (e) {
+      note.textContent = tr(e.message);
+    } finally {
+      busy = false; go.disabled = csv.disabled = false; stop.disabled = true;
     }
   }
 

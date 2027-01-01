@@ -84,6 +84,7 @@
       pptxSave: (path, changes, expected, force = false) => call('preview_pptx_save', { path, changes, expected, force }),
       sqliteSchema: (path) => call('preview_sqlite_schema', { path }),
       sqliteQuery: (id, path, sql, write) => call('preview_sqlite_query', { id, path, sql, write }),
+      sqliteExport: (id, path, sql) => call('preview_sqlite_export', { id, path, sql }),
       // Bilder gehen roh über die Brücke: davor der Änderungszeitpunkt bzw. die Angaben zum Ziel.
       readImage: async (path, force = false) => {
         const data = await call('preview_read_image', { path, force });

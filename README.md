@@ -309,6 +309,9 @@ lassen sich nicht rückgängig machen; ohne `BEGIN` … `COMMIT` bleiben bei ein
 wirksam. Laufende Abfragen lassen sich abbrechen. Angezeigt werden höchstens 1000 Zeilen, 50 000 Felder bzw. rund
 5 MB Text, je Feld bis 10 000 Zeichen; Binärdaten erscheinen nur mit ihrer Größe. Verschlüsselte Datenbanken werden
 nicht unterstützt.
+Der Knopf „Ergebnis als CSV speichern“ führt das SQL aus dem Feld nur lesend erneut aus und legt das vollständige
+Ergebnis (ohne die Grenzen der Anzeige) als neue Datei neben der Datenbank an, z. B. `daten.csv` oder `daten (2).csv`.
+Format: UTF-8 mit BOM, Komma als Trennzeichen, NULL bleibt leer, Blobs stehen hexadezimal.
 
 HTML wird als Seite gezeigt, „Bearbeiten“ wechselt zum Quelltext. JavaScript läuft, auch aus dem Internet geladenes;
 die Seite kommt dabei weder an die App noch kann sie den Inhalt von Dateien per `fetch` lesen. Deshalb stehen

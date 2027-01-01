@@ -2492,3 +2492,33 @@ fn sqlite_liest_wal_datenbank() {
     assert_eq!(sqlite::schema(&db).unwrap().len(), 2);
     assert_eq!(sql(&db, "SELECT * FROM person", false).unwrap().rows.len(), 2);
 }
+
+#[test]
+fn sqlite_csv_export_vollstaendig_und_ohne_ueberschreiben() {
+    let tmp = Tmp::new();
+    let db = database(&tmp);
+    let cancel = AtomicBool::new(false);
+    let export = |text: &str| sqlite::export_csv(&db, text, &cancel);
+    let first = export("SELECT 1; SELECT 'a,b' AS \"x;y\", 'sag \"ja\"' AS q, NULL AS n, '' AS leer, 1.5 AS r, x'0AFF' AS b, 'Zeile\nzwei' AS z").unwrap();
+    assert_eq!((first.name.as_str(), first.rows), ("daten.csv", 1));
+    assert_eq!(tmp.read("a/daten.csv"), "\u{feff}\"x;y\",q,n,leer,r,b,z\r\n\"a,b\",\"sag \"\"ja\"\"\",,\"\",1.5,0AFF,\"Zeile\nzwei\"\r\n");
+    // Mehr als die Anzeige zeigt, unter neuem Namen.
+    let many = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n LIMIT 2500) SELECT i FROM n";
+    let second = export(many).unwrap();
+    assert_eq!((second.name.as_str(), second.rows), ("daten (2).csv", 2500));
+    assert!(tmp.read("a/daten (2).csv").ends_with("\r\n2500\r\n"));
+    assert!(tmp.read("a/daten.csv").contains("a,b"));
+}
+
+#[test]
+fn sqlite_csv_export_hinterlaesst_bei_fehlern_nichts() {
+    let tmp = Tmp::new();
+    let db = database(&tmp);
+    let export = |text: &str, stop: bool| sqlite::export_csv(&db, text, &AtomicBool::new(stop)).unwrap_err();
+    assert_eq!(export("SELECT * FROM person; DELETE FROM person", false), "err.sqlite_readonly");
+    assert_eq!(export("-- nichts", false), "err.sqlite_no_result");
+    assert_eq!(export("SELECT 1", true), "err.sqlite_cancelled");
+    assert!(export("SELECT * FROM fehlt", false).starts_with("err.sqlite\u{1f}"));
+    assert!(!tmp.p("a/daten.csv").exists());
+    assert_eq!(sql(&db, "SELECT * FROM person", false).unwrap().rows.len(), 2);
+}
