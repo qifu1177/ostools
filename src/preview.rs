@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 /// Größere Dateien würden den Editor im Fenster ausbremsen.
-pub const MAX_TEXT: u64 = 2 * 1024 * 1024;
+pub const MAX_TEXT: u64 = 20 * 1024 * 1024;
 /// Grenze für bearbeitbare Bilder.
 pub const MAX_IMAGE: u64 = 50 * 1024 * 1024;
 

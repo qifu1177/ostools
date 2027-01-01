@@ -2,6 +2,9 @@
 // Suche (und Ersetzen im Textfeld) in der Vorschau: markiert Treffer in der Markdown-Ansicht oder, beim Textfeld, in einer deckungsgleichen Kopie dahinter.
 window.createFind = (body, area) => {
   const MAX_HITS = 2000; // Mehr Markierungen würden die Oberfläche ausbremsen.
+  const MAX_UNDOABLE = 20000; // execCommand braucht für größere Einfügungen in WebKit viele Sekunden.
+  const BIG = 1 << 20; // Ab dieser Länge wird beim Tippen erst nach einer Pause neu gesucht.
+  let pending = 0;
   let wanted = false; // Leiste vom Benutzer geöffnet
   let hits = [];
   let cur = -1;
@@ -99,6 +102,7 @@ window.createFind = (body, area) => {
 
   // Sucht neu und springt zum Treffer mit der Nummer `at`.
   function run(at, scroll = true) {
+    clearTimeout(pending);
     clear();
     count.textContent = '';
     swap.hidden = !area.isConnected; // Die Markdown-Ansicht ist nur zum Lesen.
@@ -120,24 +124,29 @@ window.createFind = (body, area) => {
   }
 
   // Über execCommand bleibt die Änderung mit Rückgängig (Strg/Cmd+Z im Textfeld) umkehrbar.
+  // Große Änderungen gehen direkt ins Textfeld; dann kommt false zurück.
   function insert(start, end, text) {
     const back = document.activeElement;
+    const undoable = Math.max(end - start, text.length) <= MAX_UNDOABLE;
     area.focus();
     area.setSelectionRange(start, end);
-    if (!document.execCommand(text ? 'insertText' : 'delete', false, text)) {
+    if (!undoable || !document.execCommand(text ? 'insertText' : 'delete', false, text)) {
       area.setRangeText(text, start, end, 'end');
       area.dispatchEvent(new Event('input'));
     }
     back?.focus();
+    return undoable;
   }
 
   // Ersetzt den markierten Treffer und springt zum nächsten dahinter.
   function replaceOne() {
     if (!area.isConnected || !hits.length) return;
     const m = matches(area.value)[cur];
+    if (!m) return;
     const text = replacement(m);
     const end = m.index + text.length;
     insert(m.index, m.index + m[0].length, text);
+    run(cur, false); // bei großen Dateien nicht auf die Pause warten
     const next = matches(area.value).findIndex((x) => x.index >= end);
     show(Math.max(next, 0));
   }
@@ -154,9 +163,11 @@ window.createFind = (body, area) => {
     const scroll = area.scrollTop;
     // Aus den Treffern im ganzen Text zusammengesetzt, damit ^, $ und Lookarounds denselben Zusammenhang sehen.
     const replaced = all.map((m, i) => (i ? text.slice(all[i - 1].index + all[i - 1][0].length, m.index) : '') + replacement(m)).join('');
-    insert(start, end, replaced);
+    const undoable = insert(start, end, replaced);
+    run(cur, false);
     area.scrollTop = scroll;
-    toast(tr('preview.replaced', all.length));
+    fit();
+    toast(tr(undoable ? 'preview.replaced' : 'preview.replacedNoUndo', all.length));
   }
 
   // Nach jedem Wechsel des Inhalts aufrufen.
@@ -186,7 +197,12 @@ window.createFind = (body, area) => {
     if (e.key !== 'Enter' || e.isComposing) return;
     e.preventDefault(); replaceOne();
   });
-  area.addEventListener('input', () => run(cur, false)); // Beim Tippen nicht wegspringen.
+  area.addEventListener('input', () => { // Beim Tippen nicht wegspringen.
+    if (area.value.length <= BIG || bar.hidden) return run(cur, false);
+    clear(); // Die alte Kopie passt nicht mehr zum Text.
+    clearTimeout(pending);
+    pending = setTimeout(run, 400, cur, false);
+  });
   area.addEventListener('scroll', fit);
   new ResizeObserver(fit).observe(area);
 

@@ -229,7 +229,7 @@ F3 oder der Knopf „Vorschau“ in der Mitte zeigt die im aktiven Fenster ausge
 Bild, Video, PDF, Word (.docx), Excel (.xlsx, .xlsm), Markdown, HTML oder Text. Ist im aktiven Fenster ein Terminal- oder Git-Tab offen, ersetzt die Vorschau
 dieses Fenster und zeigt die Auswahl des anderen. Der Vorschau-Knopf in der Aktionsleiste eines Fensters erscheint,
 sobald dort genau eine Datei ausgewählt ist, und zeigt sie immer anstelle des linken Fensters.
-Text, Markdown und HTML (UTF-8, bis 2 MB) lassen sich bearbeiten und speichern, ebenso PNG- und JPEG-Bilder (bis 50 MB
+Text, Markdown und HTML (UTF-8, bis 20 MB) lassen sich bearbeiten und speichern, ebenso PNG- und JPEG-Bilder (bis 50 MB
 und 64 Megapixel): drehen, spiegeln, zuschneiden, Größe ändern, Freihand, Pfeil, Rechteck und Text, mit Rückgängig
 (Strg/Cmd+Z) und Wiederholen (Strg/Cmd+Umschalt+Z oder Strg/Cmd+Y). Speichern überschreibt das Original und fragt nach, wenn die Datei inzwischen geändert wurde. Dabei
 gehen Aufnahmedaten (EXIF, etwa Datum und GPS), Farbprofil und 16-Bit-Farbtiefe verloren; JPEG wird neu komprimiert. Animierte PNG sowie andere
@@ -272,7 +272,9 @@ Ist der Knopf „.*“ gedrückt, ist die Eingabe ein regulärer Ausdruck (`\d+`
 Ersetzungstext stehen dann `$1` oder `$<name>` für eine Gruppe, `$&` für den ganzen Treffer und `$$` für ein
 Dollarzeichen, `\n` für einen Zeilenumbruch, `\t` für einen Tab und `\\` für einen Backslash. Ohne den Knopf wird der Ersetzungstext wörtlich eingesetzt.
 Im Editor lässt sich der markierte Treffer (Enter im Ersetzen-Feld) oder alles auf einmal ersetzen; Strg+Z im Text
-macht das rückgängig.
+macht das rückgängig. Ausnahme: Betrifft das Ersetzen mehr als 20 000 Zeichen (Spanne vom ersten bis zum letzten Treffer), lässt es sich
+nicht rückgängig machen; „Verwerfen“ stellt dann den gespeicherten Stand her. Bei Dateien über 1 MB (rund eine Million Zeichen) sucht die Lupe
+beim Tippen erst nach einer kurzen Pause neu. Je größer die Datei, desto träger reagiert der Editor.
 In der Markdown-Ansicht werden Treffer nicht gefunden, die über eine Formatierungsgrenze reichen. Der
 Vollbild-Knopf vergrößert die Vorschau auf das ganze App-Fenster; hat ein PDF den Fokus, beendet nur der Knopf
 die Ansicht, nicht Esc.
