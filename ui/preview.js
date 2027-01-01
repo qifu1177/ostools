@@ -1,5 +1,5 @@
 'use strict';
-// Vorschau anstelle eines der beiden Fenster: Bild, Video, PDF, Word, Excel, Markdown, HTML und Text (PNG, JPEG, Word, Excel, Markdown, HTML und Text bearbeitbar).
+// Vorschau anstelle eines der beiden Fenster: Bild, Video, PDF, Word, Excel, PowerPoint, Markdown, HTML und Text (PNG, JPEG, Word, Excel, PowerPoint, Markdown, HTML und Text bearbeitbar).
 (() => {
   const api = window.api;
   const KINDS = {
@@ -8,6 +8,7 @@
     pdf: ['pdf'],
     docx: ['docx'],
     xlsx: ['xlsx', 'xlsm'],
+    pptx: ['pptx', 'pptm', 'ppsx'],
     markdown: ['md', 'markdown', 'mdown', 'mkd'],
     html: ['html', 'htm'],
   };
@@ -23,18 +24,18 @@
   // Diese Arten sind Text mit eigener Ansicht.
   const RENDERED = ['markdown', 'html'];
   // Diese Grenzen darf der Nutzer für die gezeigte Datei aufheben.
-  const TOO_BIG = ['err.too_big', 'err.docx_too_big', 'err.xlsx_too_big', 'err.image_too_big'];
+  const TOO_BIG = ['err.too_big', 'err.docx_too_big', 'err.xlsx_too_big', 'err.pptx_too_big', 'err.image_too_big'];
 
   let isOpen = false;
   let file = null;      // gezeigter Eintrag
   let latest = null;    // zuletzt ausgewählter Eintrag
   let doc = null;       // { text, crlf, mtime } bei Text und Markdown, { mtime } beim Bearbeiten eines Bilds
   let picture = null;   // Bildeditor
-  let office = null;    // Word- oder Excel-Editor; store(path) liefert das Speichern des jetzigen Stands
+  let office = null;    // Word-, Excel- oder PowerPoint-Editor; store(path) liefert das Speichern des jetzigen Stands
   let sheet = 0;        // gezeigtes Blatt einer Excel-Datei
   let sheetPage = 0;    // gezeigte Zeilenseite darin
   let sheetColPage = 0; // und Spaltenseite
-  let editing = false;  // Markdown, HTML: Quelltext statt Ansicht; Bild, Word, Excel: Editor statt Anzeige
+  let editing = false;  // Markdown, HTML: Quelltext statt Ansicht; Bild, Word, Excel, PowerPoint: Editor statt Anzeige
   let saving = false;
   let agreed = null;    // Pfad der Datei, die trotz Größe geöffnet werden soll
   let token = 0;
@@ -71,7 +72,7 @@
     ui.name.textContent = file?.name ?? tr('preview.title');
     ui.name.title = file?.path ?? '';
     ui.copy.hidden = !file || kindOf(file.name) !== 'image';
-    ui.mode.hidden = !file || !(imageType(file.name) || ['docx', 'xlsx'].includes(kindOf(file.name)) || (doc && RENDERED.includes(kindOf(file.name))));
+    ui.mode.hidden = !file || !(imageType(file.name) || ['docx', 'xlsx', 'pptx'].includes(kindOf(file.name)) || (doc && RENDERED.includes(kindOf(file.name))));
     setIcon(ui.mode, editing ? 'eye' : 'rename', editing ? 'preview.render' : 'preview.edit');
     ui.save.hidden = ui.discard.hidden = !doc;
     ui.save.disabled = ui.discard.disabled = !changed || saving;
@@ -163,6 +164,20 @@
     status();
   }
 
+  async function showSlides(mine) {
+    const opened = await api.preview.pptxOpen(file.path, force());
+    if (mine !== token) return;
+    if (!opened.slides.length) { message('preview.empty'); return; }
+    const view = createPptxView(opened.slides, { editing, changed: () => { status(); find.update(); } });
+    if (editing) {
+      office = { ...view, store: (path) => { const changes = view.changes(); const big = force(); return (expected) => api.preview.pptxSave(path, changes, expected, big); } };
+      doc = { mtime: opened.mtime };
+    }
+    ui.body.replaceChildren(view.el);
+    find.refresh();
+    status();
+  }
+
   function media(kind, src) {
     const failed = () => message('preview.mediaFailed');
     if (kind === 'image') return h('img', { src, alt: file.name, onerror: failed });
@@ -194,6 +209,8 @@
         if (html) show(html); else message('preview.empty');
       } else if (kind === 'xlsx') {
         await showSheets(mine);
+      } else if (kind === 'pptx') {
+        await showSlides(mine);
       } else if (editing && imageType(next.name)) {
         await edit(mine);
       } else {
@@ -261,9 +278,9 @@
       file = { ...file, mtime: done.mtime, size: done.size };
       if (same) latest = file;
       toast(tr('preview.saved', file.name));
-      // Word und Excel: Der Editor gilt nur für den gelesenen Stand, also neu lesen.
+      // Word, Excel, PowerPoint: Der Editor gilt nur für den gelesenen Stand, also neu lesen.
       if (store) {
-        const scroller = () => $('.docx-page, .xlsx-grid', ui.body);
+        const scroller = () => $('.docx-page, .xlsx-grid, .pptx', ui.body);
         const { scrollTop, scrollLeft } = scroller();
         await load(file);
         scroller()?.scrollTo(scrollLeft, scrollTop);
@@ -317,7 +334,7 @@
       ui.body.replaceChildren();
       return true;
     },
-    focus() { (ui.body.querySelector('.cm-content, .markdown, .docx-p[contenteditable], td[contenteditable], .xlsx-grid, canvas, video, iframe, .anyway') ?? ui.save).focus(); },
+    focus() { (ui.body.querySelector('.cm-content, .markdown, .docx-p[contenteditable], td[contenteditable], .pptx-p[contenteditable], .xlsx-grid, .pptx, canvas, video, iframe, .anyway') ?? ui.save).focus(); },
   };
 
   // Läuft vor dem Tastaturkürzel-Handler in files.js (Skriptreihenfolge).

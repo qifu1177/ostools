@@ -80,6 +80,8 @@
       docxSave: (path, blocks, expected, force = false) => call('preview_docx_save', { path, blocks, expected, force }),
       xlsxOpen: (path, force = false) => call('preview_xlsx_open', { path, force }),
       xlsxSave: (path, changes, expected, force = false) => call('preview_xlsx_save', { path, changes, expected, force }),
+      pptxOpen: (path, force = false) => call('preview_pptx_open', { path, force }),
+      pptxSave: (path, changes, expected, force = false) => call('preview_pptx_save', { path, changes, expected, force }),
       // Bilder gehen roh über die Brücke: davor der Änderungszeitpunkt bzw. die Angaben zum Ziel.
       readImage: async (path, force = false) => {
         const data = await call('preview_read_image', { path, force });

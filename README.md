@@ -226,10 +226,10 @@ Ein kopiertes Passwort bleibt in der Zwischenablage, bis etwas anderes kopiert w
 ## Vorschau
 
 F3 oder der Knopf „Vorschau“ in der Mitte zeigt die im aktiven Fenster ausgewählte Datei anstelle des anderen Fensters:
-Bild, Video, PDF, Word (.docx), Excel (.xlsx, .xlsm), Markdown, HTML oder Text. Ist im aktiven Fenster ein Terminal- oder Git-Tab offen, ersetzt die Vorschau
+Bild, Video, PDF, Word (.docx), Excel (.xlsx, .xlsm), PowerPoint (.pptx, .pptm, .ppsx), Markdown, HTML oder Text. Ist im aktiven Fenster ein Terminal- oder Git-Tab offen, ersetzt die Vorschau
 dieses Fenster und zeigt die Auswahl des anderen. Der Vorschau-Knopf in der Aktionsleiste eines Fensters erscheint,
 sobald dort genau eine Datei ausgewählt ist, und zeigt sie immer anstelle des linken Fensters.
-Ist eine Datei für die Vorschau zu groß (Text, Markdown, HTML über 20 MB, Word und Excel über den unten genannten Grenzen,
+Ist eine Datei für die Vorschau zu groß (Text, Markdown, HTML über 20 MB, Word, Excel und PowerPoint über den unten genannten Grenzen,
 Bilder beim Bearbeiten über 50 MB), fragt die Vorschau, ob sie trotzdem angezeigt werden soll. Nach „Trotzdem anzeigen“
 gelten diese Grenzen auch beim Bearbeiten und Speichern nicht, bis eine andere Datei gezeigt wird. Sehr große Dateien können
 viel Speicher belegen und die App ausbremsen oder zum Absturz bringen. Die 64 Megapixel für die Bildbearbeitung und die
@@ -283,6 +283,16 @@ Die Lupe (Strg+F) durchsucht alle Blätter zeilenweise und springt zu Blatt und 
 Treffern und wie im Text wahlweise mit regulärem Ausdruck. Gesucht wird im angezeigten bzw. geänderten Zellinhalt, bei
 Formeln also im Ergebnis. Ersetzen gibt es in Excel-Dateien nicht.
 
+PowerPoint-Dateien (.pptx, .pptm, .ppsx) werden Folie für Folie untereinander angezeigt: Texte, Tabellen und Bilder
+(PNG, JPEG, GIF) in der Reihenfolge, in der sie in der Datei stehen. Das Folienlayout, Farben, Schriften, Diagramme,
+SmartArt, Notizen und die Inhalte des Folienmasters werden nicht dargestellt. „Bearbeiten“ macht den Text der Absätze
+änderbar; Enter fügt einen Zeilenumbruch ein. Folien, Absätze und Formen lassen sich nicht anlegen oder löschen.
+Beim Speichern werden nur geänderte Absätze neu geschrieben. Der unveränderte Anfang und Schluss eines Absatzes
+behalten ihr Format, der geänderte Teil dazwischen bekommt das Format der Stelle, an der er beginnt. Absätze mit
+Feldern (Foliennummer, Datum) oder Formeln sind gesperrt. Die Lupe sucht in allen Folien; Ersetzen gibt es nicht.
+Das ältere Format `.ppt` wird nicht unterstützt. Höchstens 500 Folien und zusammen 64 MB XML (beides nach Rückfrage
+aufhebbar), je Folie 32 MB; Bilder werden bis zusammen 30 MB angezeigt.
+
 HTML wird als Seite gezeigt, „Bearbeiten“ wechselt zum Quelltext. JavaScript läuft, auch aus dem Internet geladenes;
 die Seite kommt dabei weder an die App noch kann sie den Inhalt von Dateien per `fetch` lesen. Deshalb stehen
 `localStorage`, Cookies, `fetch` auf Nachbardateien und ES-Module (`type="module"`) nicht zur Verfügung. Formulare werden
@@ -313,11 +323,12 @@ die Ansicht, nicht Esc.
 - `src/docx_edit.rs`: Word-Dateien bearbeiten und speichern (Editor: `ui/docxedit.js`)
 - `src/xlsx.rs`: Excel-Dateien für die Vorschau lesen (Oberfläche: `ui/xlsxedit.js`)
 - `src/xlsx_edit.rs`: geänderte Zellen in Excel-Dateien speichern
+- `src/pptx.rs`: PowerPoint-Dateien lesen und geänderte Absätze speichern (Oberfläche: `ui/pptxview.js`)
 - `src/api.rs`: HTTP-Anfragen senden, Swagger/OpenAPI einlesen (Oberfläche: `ui/apitest.js`)
 - `src/browser.rs`: Adresszeile und erlaubte Adressen des Web-Browsers (Oberfläche: `ui/browser.js`)
 - `src/term.rs`: Shell im Pseudoterminal (Oberfläche: `ui/terminal.js`)
 - `src/git.rs`: Git-Befehle aufrufen und auswerten (Oberfläche: `ui/git.js`)
-- `tests/core.rs`: Tests für `net`, `files`, `archive`, `preview`, `docx`, `xlsx`, `term`, `git` und `api`
+- `tests/core.rs`: Tests für `net`, `files`, `archive`, `preview`, `docx`, `xlsx`, `pptx`, `term`, `git` und `api`
 - `ui/editor.js`: Texteditor der Vorschau auf CodeMirror (`ui/codemirror.js`, fertig gebündelt), Suche in `ui/find.js`
 - `ui/i18n.js`: alle Texte in drei Sprachen. Das Backend schickt nur Schlüssel (`msg()` in `src/lib.rs`).
 - `ui/`: Oberfläche. `bridge.js` stellt `window.api` bereit, `dnd.js` übernimmt Ziehen und Ablegen.

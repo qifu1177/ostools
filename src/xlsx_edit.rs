@@ -274,7 +274,7 @@ fn without(source: &str, name: &str, ending: &str) -> Result<String, String> {
 }
 
 /// Unveränderte Teile werden gepackt übernommen; None entfernt einen Teil.
-fn pack(zip: &mut ZipArchive<File>, changed: &HashMap<String, Option<String>>) -> Result<Vec<u8>, String> {
+pub(crate) fn pack(zip: &mut ZipArchive<File>, changed: &HashMap<String, Option<String>>) -> Result<Vec<u8>, String> {
     let fail = |e: String| msg("err.write_file", &[&e]);
     let mut out = ZipWriter::new(Cursor::new(Vec::new()));
     for index in 0..zip.len() {

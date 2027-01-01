@@ -7,6 +7,7 @@ pub mod files;
 pub mod git;
 mod patch;
 pub mod net;
+pub mod pptx;
 pub mod preview;
 pub mod secrets;
 pub mod term;

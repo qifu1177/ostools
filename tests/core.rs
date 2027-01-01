@@ -2,6 +2,7 @@ use harbormaster::api;
 use harbormaster::archive::{self, Archived};
 use harbormaster::{docx, docx_edit};
 use harbormaster::{xlsx, xlsx_edit};
+use harbormaster::pptx;
 use harbormaster::files::{self, Clash, Conflict, Mode, TransferRequest, TransferResult};
 use harbormaster::net::{self, EndRequest, ScanRequest};
 use harbormaster::git::{self, Action, ResetMode, Target};
@@ -2220,4 +2221,100 @@ fn groessengrenzen_auf_wunsch_aufheben() {
     // Nicht mehr „zu groß“; der Inhalt aus Leerzeichen ist dann bloß kein XML.
     let forced = harbormaster::forced(true, || docx::to_html(&t.s("a/gross.docx")));
     assert_eq!(forced.unwrap_err(), "err.not_docx");
+}
+
+/// Zwei Folien; die Reihenfolge der Präsentation ist die umgekehrte der Dateinamen.
+fn powerpoint_datei(t: &Tmp) -> String {
+    let ns = r#"xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships""#;
+    let rels = |inner: &str| format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{inner}</Relationships>"#);
+    let presentation = format!(r#"<p:presentation {ns}><p:sldIdLst><p:sldId id="256" r:id="rId2"/><p:sldId id="257" r:id="rId1"/></p:sldIdLst></p:presentation>"#);
+    let slide = |tree: &str| format!(r#"<p:sld {ns}><p:cSld><p:spTree>{tree}</p:spTree></p:cSld><p:timing/></p:sld>"#);
+    let first = slide(concat!(
+        r#"<p:sp><p:nvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:txBody><a:bodyPr/><a:p><a:pPr algn="ctr"/><a:r><a:rPr b="1"/><a:t>Hallo </a:t></a:r><a:r><a:rPr i="1"/><a:t>Welt</a:t></a:r><a:endParaRPr sz="900"/></a:p></p:txBody></p:sp>"#,
+        r#"<p:grpSp><p:sp><p:txBody><a:p><a:pPr lvl="1"/><a:r><a:rPr u="sng"><a:latin typeface="X"/></a:rPr><a:t>Punkt</a:t></a:r></a:p><a:p><a:fld type="slidenum"><a:t>1</a:t></a:fld></a:p><a:p><a:endParaRPr sz="700"/></a:p></p:txBody></p:sp></p:grpSp>"#,
+        r#"<p:graphicFrame><a:graphic><a:graphicData><a:tbl><a:tr><a:tc gridSpan="2"><a:txBody><a:p><a:r><a:t>Zelle</a:t></a:r></a:p></a:txBody></a:tc><a:tc hMerge="1"><a:txBody><a:p/></a:txBody></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>"#,
+        r#"<p:pic><p:blipFill><a:blip r:embed="rId9"/></p:blipFill></p:pic>"#,
+    ));
+    let second = slide(r#"<p:sp><p:txBody><a:p><a:r><a:t>Zweite</a:t></a:r></a:p></p:txBody></p:sp>"#);
+    docx_datei(
+        &t.p("a/p.pptx"),
+        &[
+            ("ppt/presentation.xml", presentation.as_bytes()),
+            ("ppt/_rels/presentation.xml.rels", rels(r#"<Relationship Id="rId1" Target="slides/slide1.xml"/><Relationship Id="rId2" Target="slides/slide2.xml"/>"#).as_bytes()),
+            ("ppt/slides/slide2.xml", first.as_bytes()),
+            ("ppt/slides/slide1.xml", second.as_bytes()),
+            ("ppt/slides/_rels/slide2.xml.rels", rels(r#"<Relationship Id="rId9" Target="../media/bild.png"/>"#).as_bytes()),
+            ("ppt/media/bild.png", b"\x89PNG\r\n\x1a\n"),
+        ],
+    );
+    t.s("a/p.pptx")
+}
+
+fn folie(slide: usize, id: usize, text: &str) -> pptx::Change {
+    pptx::Change { slide, id, text: text.into() }
+}
+
+fn absaetze(shape: &pptx::Shape) -> &[pptx::Para] {
+    match shape {
+        pptx::Shape::Text { paras, .. } => paras,
+        pptx::Shape::Table { rows } => &rows[0][0].paras,
+        pptx::Shape::Image { .. } => &[],
+    }
+}
+
+#[test]
+fn pptx_liefert_folien_in_reihenfolge() {
+    let t = Tmp::new();
+    let opened = pptx::open(&powerpoint_datei(&t)).unwrap();
+    assert_eq!(opened.slides.len(), 2);
+    let first = &opened.slides[0];
+    assert!(matches!(first[0], pptx::Shape::Text { title: true, .. }));
+    assert_eq!(absaetze(&first[0])[0].text, "Hallo Welt");
+    let body = absaetze(&first[1]);
+    assert_eq!((body[0].id, body[0].level, body[0].locked), (1, 1, false));
+    assert!(body[1].locked);
+    assert!(matches!(&first[2], pptx::Shape::Table { rows } if rows[0].len() == 1 && rows[0][0].cols == 2));
+    assert!(matches!(&first[3], pptx::Shape::Image { src } if src.starts_with("data:image/png;base64,")));
+    assert_eq!(absaetze(&opened.slides[1][0])[0].text, "Zweite");
+}
+
+#[test]
+fn pptx_speichert_nur_geaenderten_text() {
+    let t = Tmp::new();
+    let path = powerpoint_datei(&t);
+    let file = t.p("a/p.pptx");
+    let other = teil(&file, "ppt/slides/slide1.xml");
+    let mtime = pptx::open(&path).unwrap().mtime;
+    // Titel, Punkt mit Zeilenumbruch, bisher leerer Absatz und Tabellenzelle.
+    let changes = [folie(0, 0, "Hallo schöne <Welt>"), folie(0, 1, "Punkt\neins"), folie(0, 3, "neu"), folie(0, 4, "")];
+    pptx::save(&path, &changes, mtime).unwrap();
+    let xml = teil(&file, "ppt/slides/slide2.xml");
+    // Der unveränderte Anfang behält sein Format, der geänderte Rest das der Stelle, an der er beginnt.
+    assert!(xml.contains(r#"<a:pPr algn="ctr"/><a:r><a:rPr b="1"/><a:t>Hallo </a:t></a:r><a:r><a:rPr i="1"/><a:t>schöne &lt;Welt&gt;</a:t></a:r><a:endParaRPr sz="900"/>"#), "{xml}");
+    let punkt = r#"<a:rPr u="sng"><a:latin typeface="X"/></a:rPr>"#;
+    assert!(xml.contains(&format!("<a:r>{punkt}<a:t>Punkt</a:t></a:r><a:br>{punkt}</a:br><a:r>{punkt}<a:t>eins</a:t></a:r>")), "{xml}");
+    assert!(xml.contains(r#"<a:r><a:rPr sz="700"/><a:t>neu</a:t></a:r><a:endParaRPr sz="700"/>"#), "{xml}");
+    assert!(xml.contains("<p:timing/>") && xml.contains(r#"<a:fld type="slidenum">"#), "{xml}");
+    assert_eq!(teil(&file, "ppt/slides/slide1.xml"), other);
+    let opened = pptx::open(&path).unwrap();
+    assert_eq!(absaetze(&opened.slides[0][0])[0].text, "Hallo schöne <Welt>");
+    assert_eq!(absaetze(&opened.slides[0][1])[0].text, "Punkt\neins");
+    assert_eq!(absaetze(&opened.slides[0][2])[0].text, "");
+}
+
+#[test]
+fn pptx_lehnt_gesperrtes_veraltetes_und_fremdes_ab() {
+    let t = Tmp::new();
+    let path = powerpoint_datei(&t);
+    let before = fs::read(&path).unwrap();
+    let mtime = pptx::open(&path).unwrap().mtime;
+    for change in [folie(0, 2, "7"), folie(0, 99, "x"), folie(9, 0, "x")] {
+        assert_eq!(pptx::save(&path, &[change], mtime).unwrap_err(), "err.not_pptx");
+    }
+    assert_eq!(pptx::save(&path, &[folie(0, 0, "x")], mtime - 5000.0).unwrap_err(), "err.docx_changed");
+    // Unveränderter Text schreibt nichts.
+    pptx::save(&path, &[folie(0, 0, "Hallo Welt")], mtime).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), before);
+    fs::write(t.p("a/kaputt.pptx"), "kein Archiv").unwrap();
+    assert_eq!(pptx::open(&t.s("a/kaputt.pptx")).unwrap_err(), "err.not_pptx");
 }

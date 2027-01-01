@@ -1,7 +1,7 @@
 'use strict';
 // Suche (und Ersetzen im Text- und Word-Editor) in der Vorschau: markiert Treffer in der Markdown-Ansicht, im Editor (ui/editor.js)
 // in der Excel-Tabelle (ui/xlsxedit.js)
-// oder im Word-Editor (ui/docxedit.js).
+// im Word-Editor (ui/docxedit.js) oder in den PowerPoint-Folien (ui/pptxview.js).
 window.createFind = (body, editor) => {
   const MAX_HITS = 2000; // Mehr Markierungen würden die Oberfläche ausbremsen.
   const BIG = 1 << 20; // Ab dieser Länge wird beim Tippen erst nach einer Pause neu gesucht.
@@ -27,7 +27,7 @@ window.createFind = (body, editor) => {
 
   const view = () => body.querySelector('.markdown');
   const editing = () => editor.el.isConnected;
-  const finder = () => body.querySelector('.xlsx, .docx-edit')?.finder;
+  const finder = () => body.querySelector('.xlsx, .docx-edit, .pptx')?.finder;
   const supported = () => editing() || view() !== null || Boolean(finder());
   // Bei einem ungültigen Ausdruck kommt null zurück. Mit 'm' gelten ^ und $ je Zeile.
   function pattern() {
@@ -200,7 +200,7 @@ window.createFind = (body, editor) => {
     const at = own, hit = hits[cur];
     wanted = false; bar.hidden = true; clear();
     if (at?.resume) at.resume(hit); // Word-Editor
-    else body.querySelector('.cm-content, .markdown, .xlsx-grid')?.focus();
+    else body.querySelector('.cm-content, .markdown, .xlsx-grid, .pptx')?.focus();
   }
 
   input.addEventListener('keydown', (e) => {
