@@ -8,9 +8,8 @@ use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use zip::ZipArchive;
 
-/// Gefüllte Zellen je Blatt; mehr würde die Übergabe an die Oberfläche ausbremsen. Die Zeilen zeigt sie seitenweise.
+/// Gefüllte Zellen je Blatt; mehr würde die Übergabe an die Oberfläche ausbremsen. Zeilen und Spalten zeigt sie seitenweise.
 pub const MAX_CELLS: usize = 500_000;
-const MAX_COLS: u32 = 100;
 const MAX_MERGES: usize = 20_000;
 /// Leere Zeilen und Spalten hinter den Daten, damit sich etwas anfügen lässt.
 const SPARE_ROWS: u32 = 20;
@@ -392,9 +391,6 @@ fn sheet(book: &mut Book, name: String, part: &str, source: &str) -> Result<Shee
             cell.locked |= within(&fixed, row, col);
             used_rows = used_rows.max(row.saturating_add(1));
             used_cols = used_cols.max(col.saturating_add(1));
-            if col >= MAX_COLS {
-                continue;
-            }
             if found.len() < MAX_CELLS {
                 found.push(cell);
             } else {
@@ -402,7 +398,7 @@ fn sheet(book: &mut Book, name: String, part: &str, source: &str) -> Result<Shee
             }
         }
     }
-    let cols = used_cols.saturating_add(SPARE_COLS).min(MAX_COLS);
+    let cols = used_cols.saturating_add(SPARE_COLS).min(LAST_COL);
     let grid_rows = used_rows.saturating_add(SPARE_ROWS).min(cut);
     found.retain(|c| c.row < grid_rows);
     let mut seen = HashSet::new();

@@ -261,8 +261,9 @@ Formeln rechnet die App nicht aus: Sie zeigt die zuletzt gespeicherten Ergebniss
 Beim Speichern werden nur geänderte Zellen neu geschrieben; Formate, Diagramme, Makros und das übrige bleiben erhalten.
 Gesperrt sind geschützte Blätter, Kopfzeilen von Tabellen, Matrixformeln und die Ursprungszelle gemeinsamer Formeln.
 Blätter und Zeilen lassen sich nicht anlegen oder löschen; hinter den Daten steht etwas Platz für neue Einträge.
-Große Blätter werden seitenweise gezeigt (bis zu 1000 Zeilen je Seite); unter der Tabelle lässt sich blättern oder ein
-Zeilenbereich wählen. Je Blatt reichen die Daten bis 100 Spalten und 500 000 gefüllte Zellen. Farben, Schriften und Spaltenbreiten
+Große Blätter werden seitenweise gezeigt (bis zu 100 Spalten und 1000 Zeilen je Seite, bei vielen Spalten weniger
+Zeilen); unter der Tabelle lässt sich blättern oder ein Zeilen- bzw. Spaltenbereich wählen. Je Blatt reichen die Daten bis
+500 000 gefüllte Zellen. Farben, Schriften und Spaltenbreiten
 werden nicht dargestellt, Zahlenformate nur für Datum und Prozent. Das ältere Format `.xls` wird nicht unterstützt.
 Entpackt darf ein Blatt bis zu 32 MB XML umfassen, alle Blätter zusammen bis zu 64 MB.
 

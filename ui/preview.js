@@ -31,6 +31,7 @@
   let office = null;    // Word- oder Excel-Editor; store(path) liefert das Speichern des jetzigen Stands
   let sheet = 0;        // gezeigtes Blatt einer Excel-Datei
   let sheetPage = 0;    // gezeigte Zeilenseite darin
+  let sheetColPage = 0; // und Spaltenseite
   let editing = false;  // Markdown, HTML: Quelltext statt Ansicht; Bild, Word, Excel: Editor statt Anzeige
   let saving = false;
   let token = 0;
@@ -145,8 +146,8 @@
     const opened = await api.preview.xlsxOpen(file.path);
     if (mine !== token) return;
     const view = createXlsxView(opened.sheets, {
-      editing, start: sheet, startPage: sheetPage, changed: () => status(),
-      onShow: (i, at) => { sheet = i; sheetPage = at; },
+      editing, start: sheet, startPage: sheetPage, startColPage: sheetColPage, changed: () => status(),
+      onShow: (i, at, atCol) => { sheet = i; sheetPage = at; sheetColPage = atCol; },
     });
     if (editing) {
       office = { ...view, store: (path) => { const changes = view.changes(); return (expected) => api.preview.xlsxSave(path, changes, expected); } };
@@ -208,7 +209,7 @@
     latest = next;
     if (dirty() || saving || picture?.busy()) { status(); return; }
     if (next?.path === file?.path && next?.mtime === file?.mtime && next?.size === file?.size) return;
-    if (next?.path !== file?.path) { editing = false; sheet = 0; sheetPage = 0; }
+    if (next?.path !== file?.path) { editing = false; sheet = 0; sheetPage = 0; sheetColPage = 0; }
     load(next);
   }
 

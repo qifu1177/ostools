@@ -2117,6 +2117,15 @@ fn xlsx_zeigt_viele_zeilen() {
 }
 
 #[test]
+fn xlsx_zeigt_viele_spalten() {
+    let t = Tmp::new();
+    let data = r#"<sheetData><row r="1"><c r="CW1"><v>101</v></c><c r="XFD1"><v>7</v></c></row></sheetData>"#;
+    let opened = xlsx::open(&excel_datei(&t, data)).unwrap();
+    assert_eq!((text(&opened, 0, 100), text(&opened, 0, 16_383)), ("101", "7"));
+    assert_eq!((opened.sheets[0].cols, opened.sheets[0].truncated), (16_384, false));
+}
+
+#[test]
 fn xlsx_kuerzt_nur_ganze_zeilen() {
     let t = Tmp::new();
     // 3 Zellen je Zeile, damit die Grenze mitten in einer Zeile liegt.
