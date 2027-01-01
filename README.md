@@ -1,6 +1,6 @@
 # Harbormaster (Rust)
 
-Desktop-Tool für Windows, macOS und Linux: Ports überwachen, Dateien in zwei Fenstern verwalten, mit Git arbeiten, HTTP-APIs testen und Passwörter verwalten.
+Desktop-Tool für Windows, macOS und Linux: Ports überwachen, Dateien in zwei Fenstern verwalten, mit Git arbeiten, HTTP-APIs testen, SQL-Skripte auf PostgreSQL ausführen und Passwörter verwalten.
 Neubau der Electron-App aus `../hafenmeister` mit Rust und [Tauri 2](https://tauri.app/).
 
 ## Starten aus dem Quellcode
@@ -240,6 +240,17 @@ auf Variablen verweisen (`Bearer {{token}}`), bleiben lesbar. Ohne Zugriff auf d
 Werte nicht gespeichert. Tokens, die direkt in der URL oder im Body stehen oder in Headern, Parametern und Formularfeldern mit anderen Namen, bleiben
 unverschlüsselt, ebenso alles andere in der Datei.
 
+## PostgreSQL
+
+Der Menüpunkt **PostgreSQL** in der Titelleiste führt SQL-Skripte auf einem PostgreSQL-Server aus.
+
+- Verbindung angeben (Server, Port, Datenbank, Benutzer, Passwort); ohne Datenbank gilt der Benutzername. Das Passwort wird nicht gespeichert, die übrigen Angaben schon.
+- Skript eingeben oder eine `.sql`-Datei laden (UTF-8, höchstens 5 MB), dann ausführen (auch Strg/Cmd+Enter). Das Ausführen lässt sich abbrechen.
+- Jede Anweisung hat ihr eigenes Ergebnis; angezeigt werden höchstens 1000 Zeilen je Ergebnis und 100 Ergebnisse.
+- Ohne `BEGIN`/`COMMIT` läuft das ganze Skript als eine Transaktion: Bei einem Fehler bleibt nichts davon bestehen. Ein `BEGIN` ohne `COMMIT` wird verworfen.
+- Verschlüsselung: „Wenn möglich“ prüft das Zertifikat **nicht**. Für Server außerhalb des eigenen Rechners oder Netzes „Mit Zertifikatsprüfung“ wählen.
+- Nicht unterstützt: psql-Befehle wie `\dt` oder `\i` und `COPY` über STDIN/STDOUT. Dumps also mit `pg_dump --inserts` erzeugen.
+
 ## Web-Browser
 
 Der Menüpunkt „Web-Browser“ (Weltkugel) zeigt Webseiten in der App, mit Tabs, Adresszeile, Zurück, Vor, Neu laden und
@@ -406,6 +417,7 @@ die Ansicht, nicht Esc.
 - `ui/passwords.js`: Passwortverwaltung (Verschlüsselung in `src/secrets.rs`)
 - `src/preview.rs`: Text und Bilder lesen und speichern, Markdown in HTML wandeln (Bildeditor: `ui/imageedit.js`)
 - `src/sqlite.rs`: SQLite-Datenbanken lesen und SQL ausführen (Oberfläche: `ui/sqliteview.js`)
+- `src/postgres.rs`: SQL-Skripte auf PostgreSQL ausführen (Oberfläche: `ui/pgsql.js`)
 - `src/docx.rs`: Word-Dateien für die Vorschau in HTML wandeln
 - `src/docx_edit.rs`: Word-Dateien bearbeiten und speichern (Editor: `ui/docxedit.js`)
 - `src/xlsx.rs`: Excel-Dateien für die Vorschau lesen (Oberfläche: `ui/xlsxedit.js`)
@@ -417,7 +429,7 @@ die Ansicht, nicht Esc.
 - `src/browser.rs`: Adresszeile und erlaubte Adressen des Web-Browsers (Oberfläche: `ui/browser.js`)
 - `src/term.rs`: Shell im Pseudoterminal (Oberfläche: `ui/terminal.js`)
 - `src/git.rs`: Git-Befehle aufrufen und auswerten (Oberfläche: `ui/git.js`)
-- `tests/core.rs`: Tests für `net`, `files`, `archive`, `preview`, `docx`, `xlsx`, `pptx`, `sqlite`, `term`, `git` und `api`
+- `tests/core.rs`: Tests für `net`, `files`, `archive`, `preview`, `docx`, `xlsx`, `pptx`, `sqlite`, `postgres` (mit Server nur, wenn `HM_PG_PORT` gesetzt ist: Benutzer `postgres`, Passwort `test`, auf 127.0.0.1), `term`, `git` und `api`
 - `ui/editor.js`: Texteditor der Vorschau auf CodeMirror (`ui/codemirror.js`, fertig gebündelt), Suche in `ui/find.js`
 - `ui/i18n.js`: alle Texte in drei Sprachen. Das Backend schickt nur Schlüssel (`msg()` in `src/lib.rs`).
 - `ui/`: Oberfläche. `bridge.js` stellt `window.api` bereit, `dnd.js` übernimmt Ziehen und Ablegen.

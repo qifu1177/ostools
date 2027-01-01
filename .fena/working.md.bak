@@ -1,29 +1,36 @@
 # ostools
 
-> **Status: provisional.** This guide is based on the file tree only. The contents of the README, `package.json` and source files were not available. Statements marked *(inferred)* come from file names and must be checked against the code.
+> **Status: provisional.** This guide is based on the file tree only. The contents of the README, `Cargo.toml` and source files were not available. Statements marked *(inferred)* come from file names or usual Tauri conventions and must be checked against the code.
 
 ## Overview
 
-Hafenmeister (German for "harbour master") appears to be a small desktop utility with port-related and file-related tools and its own HTML UI *(inferred from `main.js`, `preload.js`, `lib/net.js`, `lib/files.js` and `ui/ports.js`)*. Read `README.md` for its actual purpose and supported platforms.
+Hafenmeister (German for "harbour master") appears to be a small desktop utility with port, file and preview tools and its own HTML UI *(inferred)*. Read `hafenmeister-rs/README.md` for its actual purpose and supported platforms.
+
+The application is the Rust crate in `hafenmeister-rs/`. An earlier version of this guide described a JavaScript layout (`main.js`, `preload.js`, `lib/`, npm). Those files are not in the current tree, so don't follow instructions that refer to them.
 
 ## Commands
 
-The project uses npm (`package-lock.json` is present).
+Run these from `hafenmeister-rs/`:
 
 ```bash
-npm ci        # install dependencies from the lockfile
-npm run       # list the scripts defined in package.json
+cargo build                        # compile
+cargo run                          # build and start the app
+cargo test                         # run all tests
+cargo test --test core             # run only tests/core.rs
+cargo test --test core <name>      # run tests whose name contains <name>
 ```
 
-The run, test, build, lint and typecheck commands have **not been confirmed**. Take them from the `scripts` section of `package.json`.
+`cargo fmt --check` and `cargo clippy --all-targets` work if those toolchain components are installed, but the tree doesn't show that the project requires them.
 
-The only test file visible is `test/core.test.js`. Check `package.json` for the test runner before running it or filtering to a single test. No separate verification gate can be identified from the tree.
+No project-defined verification gate is visible. Use `cargo test` as the minimum check. It does not exercise the UI in a window, so check UI changes by running the app.
+
+Packaging would normally use `cargo tauri build`, and development `cargo tauri dev`. Both need the Tauri CLI, so check the README first.
 
 ## Tech Stack
 
-- JavaScript, HTML and CSS
-- Node.js with npm
-- Electron *(inferred from the `main.js` / `preload.js` / `ui/` layout; confirm in `package.json`)*
+- Rust, built with Cargo (`Cargo.lock` is present)
+- Tauri, probably version 2 *(inferred from `capabilities/` and `gen/schemas/`; confirm in `Cargo.toml`)*
+- HTML, CSS and JavaScript in `ui/`, with no `package.json` or bundler configuration in the tree
 - A bundled Archivo font (`ui/archivo.woff2`), with its license in `ui/archivo-LICENSE.txt`
 
 ## Architecture
@@ -32,36 +39,40 @@ The likely layering, *(inferred)* throughout:
 
 | Layer | Files | Likely role |
 |---|---|---|
-| Main process | `main.js` | Window lifecycle, privileged operations, IPC handlers |
-| Bridge | `preload.js` | The API exposed to the UI |
-| Core logic | `lib/net.js`, `lib/files.js` | Network/port and filesystem operations |
-| Renderer | `ui/index.html`, `ui/common.js`, `ui/ports.js`, `ui/files.js` | Views, with shared helpers in `common.js` |
+| Entry and shell | `src/main.rs`, `src/lib.rs` | Startup, Tauri setup, command registration |
+| Core logic | `src/net.rs`, `src/files.rs`, `src/preview.rs` | Port/network, filesystem and preview operations |
+| Bridge | `ui/bridge.js` | Frontend access to Rust commands |
+| Views | `ui/ports.js`, `ui/files.js`, `ui/preview.js`, `ui/settings.js` | Feature UI |
+| Shared UI | `ui/common.js`, `ui/dnd.js`, `ui/i18n.js` | Helpers, drag and drop, translations |
 
-The expected data flow is `ui/*` → `preload.js` → `main.js` → `lib/*`, with results returning along the same path.
+The expected data flow is view script → `bridge.js` → Tauri command → Rust module, with results returning along the same path.
 
-`lib/files.js` and `ui/files.js` share a name but sit in different layers. Use full paths when referring to them.
+`src/` and `ui/` reuse names (`files`, `preview`). Use full paths when referring to them.
 
 ### Adding or changing a feature
 
 If the flow above is confirmed, a new operation will usually need:
 
-1. Logic in `lib/`
-2. A handler in `main.js`
-3. An entry in `preload.js`
-4. A caller in `ui/`
-5. A test for the `lib/` behavior
+1. Logic in the relevant Rust module
+2. A `#[tauri::command]` function, registered in the invoke handler
+3. An entry in `ui/bridge.js`
+4. A caller in the view script, with any new UI text added through `ui/i18n.js`
+5. A test in `tests/core.rs` for the Rust behavior
 
-Keep IPC channel names and data shapes consistent across these files.
+Keep command names, argument names and result shapes consistent across Rust and JavaScript. Tauri maps argument names between `camelCase` and `snake_case` by default, so check the command attributes.
 
 ### Conventions and cautions
 
-- Keep filesystem and network access out of `ui/`, and expose narrow functions through `preload.js`. Check the window's `contextIsolation`, `nodeIntegration` and `sandbox` settings in `main.js`.
+- Keep filesystem and network access in Rust, and expose narrow commands to the UI.
 - Treat file paths, port numbers and process identifiers received from the UI as untrusted. Validate them before acting on them, especially for destructive operations.
-- Port and process handling often differs between operating systems. Check `lib/net.js` for platform branches before changing it.
+- Port and process handling often differs between operating systems. Check `src/net.rs` for platform branches before changing it.
+- Tauri permissions are declared in `capabilities/default.json`. A plugin or core API call that is rejected at runtime may be missing a permission there.
+- `gen/schemas/` is generated by the Tauri build. Don't edit it by hand.
+- Check `tauri.conf.json` for the frontend directory, window settings, content security policy and bundle icons.
 - Keep the font license file alongside the bundled font.
 
 ## To complete this guide
 
-Read `README.md`, `package.json`, `main.js`, `preload.js`, `lib/*.js` and `test/core.test.js`. Then replace the inferred statements with confirmed commands, the real IPC surface and any platform-specific behavior.
+Read `README.md`, `Cargo.toml`, `build.rs`, `tauri.conf.json`, `capabilities/default.json`, `src/*.rs`, `ui/bridge.js`, `ui/index.html` and `tests/core.rs`. Then replace the inferred statements with confirmed commands, the real command surface, script load order and any platform-specific behavior.
 
 <!-- Generated by Fena Init. Edit freely; the worker reads this file as project context. -->

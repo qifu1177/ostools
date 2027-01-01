@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use harbormaster::{api, archive, browser, docx, docx_edit, files, forced, git, msg, net, pptx, preview, secrets, sqlite, term, xlsx, xlsx_edit};
+use harbormaster::{api, archive, browser, docx, docx_edit, files, forced, git, msg, net, postgres, pptx, preview, secrets, sqlite, term, xlsx, xlsx_edit};
 use notify::{RecursiveMode, Watcher};
 use serde::Serialize;
 use serde_json::Value;
@@ -312,6 +312,11 @@ async fn preview_sqlite_script(jobs: State<'_, Jobs>, id: String, path: String, 
 #[tauri::command]
 async fn preview_sqlite_export(jobs: State<'_, Jobs>, id: String, path: String, sql: String) -> Result<sqlite::Exported, String> {
     job(jobs, id, move |cancel| sqlite::export_csv(&path, &sql, cancel)).await
+}
+/// Über job_cancel abbrechbar.
+#[tauri::command]
+async fn postgres_run(jobs: State<'_, Jobs>, id: String, target: postgres::Target, sql: String) -> Result<postgres::Outcome, String> {
+    job(jobs, id, move |cancel| postgres::run(&target, &sql, cancel)).await
 }
 #[tauri::command]
 async fn preview_markdown(text: String) -> Result<String, String> {
@@ -742,6 +747,7 @@ fn main() {
             preview_sqlite_query,
             preview_sqlite_script,
             preview_sqlite_export,
+            postgres_run,
             term_open,
             term_write,
             term_resize,

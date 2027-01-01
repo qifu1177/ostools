@@ -520,3 +520,16 @@ dialog p { white-space: pre-wrap; }
 .sqlite .xlsx-grid :is(th, td) { -webkit-user-select: none; user-select: none; cursor: cell; }
 .sqlite .xlsx-grid td.picked { background: var(--select); }
 .sqlite .xlsx-grid td.null { color: var(--ink-2); font-style: italic; }
+
+/* PostgreSQL */
+.pg-connection { flex: none; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; padding: 8px 10px; }
+.pg-connection label { flex: 1 1 130px; min-width: 0; display: flex; flex-direction: column; gap: 2px; color: var(--ink-2); font-size: 12px; }
+.pg-connection label :is(input, select) { width: 100%; box-sizing: border-box; color: var(--ink); font-size: 13.5px; }
+.pg-connection .pg-port { flex: 0 0 90px; }
+.pg-actions { display: flex; gap: 4px; }
+.pg-editor { flex: 0 0 40%; min-height: 80px; overflow: hidden; resize: vertical; margin: 0 8px; border: 1px solid var(--coast); border-radius: 3px; }
+.pg-editor .cm-editor { height: 100%; }
+.pg-results { flex: 1; min-height: 0; overflow: auto; border-top: 1px solid var(--coast); }
+.pg-results h2 { margin: 0; padding: 8px 10px 4px; font-size: 12px; font-weight: 650; }
+.pg-results .xlsx-grid { max-height: 360px; }
+.pg-results .xlsx-grid td.null { color: var(--ink-2); font-style: italic; }

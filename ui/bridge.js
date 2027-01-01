@@ -58,6 +58,9 @@
       send: (req) => call('api_send', { req }),
       import: (source) => call('api_import', { source }),
     },
+    postgres: {
+      run: (id, target, sql) => call('postgres_run', { id, target, sql }),
+    },
     browser: {
       show: (id, address, area) => call('browser_show', { id, address, area }),
       hide: () => call('browser_hide'),

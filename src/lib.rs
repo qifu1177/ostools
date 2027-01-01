@@ -7,6 +7,7 @@ pub mod files;
 pub mod git;
 mod patch;
 pub mod net;
+pub mod postgres;
 pub mod pptx;
 pub mod pptx_chart;
 pub mod pptx_style;

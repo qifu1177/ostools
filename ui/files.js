@@ -793,6 +793,7 @@
     initSettings(state?.settings);
     saved.gitSide = state?.gitSide;
     initApi(state?.api);
+    initPgsql(state?.postgres);
     initBrowser(state?.browser);
     formats();
     const s = state?.files; showHidden = Boolean(s?.showHidden);
@@ -809,7 +810,7 @@
     });
     started = true;
     setFocus(s?.focus === 1 ? 1 : 0);
-    showView(['files', 'api', 'browser', 'passwords', 'settings'].includes(state?.view) ? state.view : 'ports');
+    showView(['files', 'api', 'pgsql', 'browser', 'passwords', 'settings'].includes(state?.view) ? state.view : 'ports');
   }
   document.addEventListener('view', (e) => { if (e.detail === 'files' && started) { panes.forEach(rows); focusPane(panes[focus]); } });
   document.addEventListener('favorites', () => { if (started) panes.forEach((p) => { fillPlaces(p); if (!tabOf(p).tool) paintStar(p); }); });

@@ -6,6 +6,7 @@ use harbormaster::pptx;
 use harbormaster::files::{self, Clash, Conflict, Mode, TransferRequest, TransferResult};
 use harbormaster::net::{self, EndRequest, ScanRequest};
 use harbormaster::git::{self, Action, ResetMode, Target};
+use harbormaster::postgres;
 use harbormaster::preview;
 use harbormaster::secrets;
 use harbormaster::sqlite;
@@ -2572,4 +2573,75 @@ fn sqlite_skripte_lehnen_unklare_ergebnisse_ab() {
     let shown = sql(&db, text, false).unwrap().rows;
     sql(&db, "UPDATE ort SET name = 'Husum'", true).unwrap();
     assert_eq!(sqlite::script(&db, text, Delete, 0, &shown, &AtomicBool::new(false)).unwrap_err(), "err.sqlite_changed");
+}
+
+fn pg_target(port: u16) -> postgres::Target {
+    postgres::Target { host: "127.0.0.1".into(), port, database: String::new(), user: "postgres".into(), password: "test".into(), tls: postgres::Tls::Prefer }
+}
+
+#[test]
+fn postgres_unreachable_and_cancelled() {
+    // Auf Port 1 lauscht niemand.
+    let error = postgres::run(&pg_target(1), "SELECT 1", &AtomicBool::new(false)).unwrap_err();
+    assert!(error.starts_with("err.pg\u{1f}"), "{error}");
+    let error = postgres::run(&pg_target(1), "SELECT 1", &AtomicBool::new(true)).unwrap_err();
+    assert_eq!(error, "err.pg_cancelled");
+}
+
+/// Braucht einen Server: HM_PG_PORT=<Port> mit Benutzer postgres und Passwort test auf 127.0.0.1.
+#[test]
+fn postgres_scripts() {
+    let Ok(port) = std::env::var("HM_PG_PORT") else { return };
+    let target = pg_target(port.parse().unwrap());
+    let run = |sql: &str| postgres::run(&target, sql, &AtomicBool::new(false));
+
+    let done = run("DROP TABLE IF EXISTS hm; CREATE TABLE hm (id int PRIMARY KEY, name text);\n\
+        INSERT INTO hm VALUES (1, 'Ä'), (2, NULL); SELECT id, name FROM hm ORDER BY id;\n\
+        SELECT id FROM hm WHERE false;").unwrap();
+    assert_eq!(done.statements, 5);
+    assert_eq!(done.sets[2].affected, 2);
+    assert_eq!(done.sets[3].columns, ["id", "name"]);
+    assert_eq!(done.sets[3].rows, [[Some("1".to_owned()), Some("Ä".to_owned())], [Some("2".to_owned()), None]]);
+    assert_eq!((done.sets[4].columns.len(), done.sets[4].rows.len()), (1, 0));
+
+    // Dollar-Anführung mit Semikolons bleibt eine Anweisung.
+    assert_eq!(run("DO $$ BEGIN PERFORM 1; PERFORM 2; END $$;").unwrap().statements, 1);
+
+    let many = run("SELECT generate_series(1, 1500)").unwrap();
+    assert_eq!((many.sets[0].rows.len(), many.sets[0].truncated, many.sets[0].affected), (postgres::MAX_ROWS, true, 1500));
+    let sets = run(&"SELECT 1;".repeat(120)).unwrap();
+    assert_eq!((sets.statements, sets.sets.len()), (120, postgres::MAX_SETS));
+
+    // Fehler nennt die Zeile, und nichts vom Skript bleibt bestehen.
+    let error = run("DELETE FROM hm;\nSELECT 'ä';\nSELEC 1;").unwrap_err();
+    assert!(error.starts_with("err.pg_line\u{1f}3\u{1f}"), "{error}");
+    let error = run("DELETE FROM hm; SELECT 1/0").unwrap_err();
+    assert!(error.contains("division by zero"), "{error}");
+    assert_eq!(run("BEGIN; DELETE FROM hm;").unwrap_err(), "err.pg_open_transaction");
+    assert_eq!(run("SELECT * FROM hm").unwrap().sets[0].affected, 2);
+    run("BEGIN; DELETE FROM hm WHERE id = 2; COMMIT;").unwrap();
+    assert_eq!(run("SELECT * FROM hm").unwrap().sets[0].affected, 1);
+
+    assert_eq!(run("COPY hm TO STDOUT").unwrap_err(), "err.pg_copy");
+    assert_eq!(run("COPY hm FROM STDIN").unwrap_err(), "err.pg_copy");
+
+    // Abbrechen während der Abfrage
+    let cancel = AtomicBool::new(false);
+    let started = std::time::Instant::now();
+    let error = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            cancel.store(true, Ordering::Relaxed);
+        });
+        postgres::run(&target, "SELECT pg_sleep(30)", &cancel).unwrap_err()
+    });
+    assert_eq!(error, "err.pg_cancelled");
+    assert!(started.elapsed().as_secs() < 10);
+
+    let wrong = postgres::Target { password: "falsch".into(), ..pg_target(target.port) };
+    let error = postgres::run(&wrong, "SELECT 1", &AtomicBool::new(false)).unwrap_err();
+    assert!(error.contains("password authentication failed"), "{error}");
+    // Der Testserver hat kein TLS: Mit Zertifikatsprüfung darf nichts unverschlüsselt gesendet werden.
+    let verify = postgres::Target { tls: postgres::Tls::Verify, ..pg_target(target.port) };
+    assert!(postgres::run(&verify, "SELECT 1", &AtomicBool::new(false)).is_err());
 }

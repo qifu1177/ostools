@@ -55,6 +55,7 @@ const ICONS = {
   git: 'M4.5 1.5a1.75 1.75 0 1 1 0 3.5a1.75 1.75 0 1 1 0-3.5zM4.5 11a1.75 1.75 0 1 1 0 3.5a1.75 1.75 0 1 1 0-3.5zM11.5 3.5a1.75 1.75 0 1 1 0 3.5a1.75 1.75 0 1 1 0-3.5zM4.5 5v6M11.5 7c0 2.8-3.5 3-7 4.2',
   commit: 'M8 5a3 3 0 1 1 0 6a3 3 0 1 1 0-6zM1 8h4M11 8h4', pull: 'M8 2v9M4 7.5l4 4 4-4M3 14h10', push: 'M8 12V3M4 6.5l4-4 4 4M3 14h10',
   fetch: 'M8 2v6M5 5.5l3 3 3-3M3 11h10M3 14h10', stash: 'M2 9v4.5h12V9M2 9h3.5l1 2h3l1-2H14M8 2v5M5.5 4.5L8 7l2.5-2.5', side: 'M2 2.5h12v11H2zM6 2.5v11',
+  database: 'M8 1.5c3 0 5.5.9 5.5 2s-2.5 2-5.5 2-5.5-.9-5.5-2 2.5-2 5.5-2zM2.5 3.5v9c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2v-9M2.5 8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2',
   globe: 'M8 1.5a6.5 6.5 0 1 1 0 13a6.5 6.5 0 1 1 0-13zM1.5 8h13M8 1.5c-4 3.5-4 9.5 0 13c4-3.5 4-9.5 0-13',
   key: 'M5 7.5a3 3 0 1 1 0 6a3 3 0 1 1 0-6zM7.1 8.4L13.5 2M11.5 4l2 2M9.5 6l1.5 1.5',
   monitor: 'M1.5 2.5h13v8.5h-13zM5.5 14h5M8 11v3',
@@ -124,7 +125,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowUp') { e.preventDefault(); b[(i - 1 + b.length) % b.length].focus(); }
 }, true);
 
-const saved = { view: 'ports', files: null, settings: null, api: null, passwords: null, browser: null };
+const saved = { view: 'ports', files: null, settings: null, api: null, postgres: null, passwords: null, browser: null };
 let saveTimer;
 // Vor dem Laden würde Speichern den bisherigen Zustand mit leeren Werten überschreiben.
 let canSave = false;
@@ -140,7 +141,7 @@ function save() {
 let currentView = 'ports';
 function showView(v) {
   currentView = v; saved.view = v; save();
-  for (const n of ['ports', 'files', 'api', 'browser', 'passwords', 'settings']) {
+  for (const n of ['ports', 'files', 'api', 'pgsql', 'browser', 'passwords', 'settings']) {
     $(`#view-${n}`).hidden = n !== v;
     $(`#nav-${n}`).toggleAttribute('aria-current', n === v);
     if (n === v) $(`#nav-${n}`).setAttribute('aria-current', 'page');
@@ -150,6 +151,7 @@ function showView(v) {
 $('#nav-ports').onclick = () => showView('ports');
 $('#nav-files').onclick = () => showView('files');
 $('#nav-api').onclick = () => showView('api');
+$('#nav-pgsql').onclick = () => showView('pgsql');
 $('#nav-browser').onclick = () => showView('browser');
 $('#nav-passwords').onclick = () => showView('passwords');
 $('#nav-settings').onclick = () => showView('settings');
