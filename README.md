@@ -15,13 +15,69 @@ die [Tauri-Systempakete](https://tauri.app/start/prerequisites/) (WebKitGTK). No
     cargo test
     cargo clippy --all-targets -- -D warnings
 
-## Pakete
+## Installationsdateien erstellen
 
-`cargo build --release` erzeugt das Programm unter `target/release/`. Installationspakete (.app, .msi, .deb)
-baut die Tauri-CLI; dieser Weg ist noch nicht erprobt:
+Die Installationsdateien baut die Tauri-CLI. Jede Plattform wird auf ihrem eigenen System gebaut: die für macOS auf
+einem Mac, die für Windows auf einem Windows-Rechner. Die CLI wird je Rechner einmal installiert:
 
-    cargo install tauri-cli --version '^2'
+    cargo install tauri-cli --version '^2' --locked
+
+Die Versionsnummer im Dateinamen stammt aus `version` in `tauri.conf.json`. Wer nur das Programm ohne Installer
+braucht, baut es mit `cargo build --release` (liegt dann unter `target/release/`).
+
+### macOS (.app und .dmg)
+
+Voraussetzung: Rust 1.92 oder neuer und die Xcode Command Line Tools (`xcode-select --install`).
+Im Projektordner:
+
     cargo tauri build
+
+Ergebnis (auf einem Mac mit Apple-Chip):
+
+- `target/release/bundle/macos/Harbormaster.app`
+- `target/release/bundle/dmg/Harbormaster_1.0.0_aarch64.dmg`
+
+Zum Installieren die `.dmg` öffnen und Harbormaster in den Ordner „Programme“ ziehen.
+
+Dieser Build läuft nur auf der Prozessorart des Baurechners. Eine Datei für Apple-Chip und Intel zugleich entsteht so
+(noch nicht erprobt); sie liegt unter `target/universal-apple-darwin/release/bundle/`:
+
+    rustup target add x86_64-apple-darwin aarch64-apple-darwin
+    cargo tauri build --target universal-apple-darwin
+
+### Windows (.msi und Setup-.exe)
+
+Dieser Weg ist noch nicht erprobt. Voraussetzungen:
+
+- Rust 1.92 oder neuer mit der MSVC-Toolchain
+- [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) mit
+  „Desktopentwicklung mit C++“
+- WebView2 (bei Windows 11 und aktuellem Windows 10 vorhanden)
+- für die `.msi` das optionale Windows-Feature VBSCRIPT, falls es abgeschaltet ist
+
+Im Projektordner (PowerShell):
+
+    cargo tauri build
+
+Die Werkzeuge für die Installer (WiX und NSIS) lädt die CLI beim ersten Mal selbst herunter. Ergebnis (64-Bit-PC):
+
+- `target\release\bundle\msi\Harbormaster_1.0.0_x64_en-US.msi`
+- `target\release\bundle\nsis\Harbormaster_1.0.0_x64-setup.exe`
+
+Zum Installieren eine der beiden Dateien ausführen. Nur eine Art baut `cargo tauri build --bundles msi` bzw.
+`--bundles nsis`.
+
+### Signierung
+
+Das Projekt richtet keine Signierung mit einem Herausgeberzertifikat ein, deshalb warnen die Systeme auf anderen
+Rechnern:
+
+- **macOS:** Den Start unter „Systemeinstellungen → Datenschutz & Sicherheit“ mit „Dennoch öffnen“ erlauben. Meldet
+  macOS, die App sei beschädigt, hilft `xattr -cr /Applications/Harbormaster.app` (nur bei Dateien aus sicherer Quelle).
+- **Windows:** Im SmartScreen-Hinweis „Weitere Informationen → Trotzdem ausführen“ wählen.
+
+Zur Weitergabe ohne Warnungen braucht es ein Zertifikat, siehe die Tauri-Anleitungen für
+[macOS](https://tauri.app/distribute/sign/macos/) und [Windows](https://tauri.app/distribute/sign/windows/).
 
 ## Einstellungen
 
