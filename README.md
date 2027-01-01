@@ -243,9 +243,11 @@ Der Editor kann Text ändern, fett, kursiv und unterstrichen setzen, Absätze an
 sowie Text, Überschrift 1–3, Aufzählung und Nummerierung wählen, mit Rückgängig und Wiederholen. Eingefügt wird nur
 reiner Text. Die Lupe (Strg+F) sucht auch im Editor, einschließlich gesperrter Absätze, mit höchstens 2000 Treffern und
 wahlweise mit regulärem Ausdruck; Treffer über Formatierungsgrenzen hinweg werden gefunden, über Absatzgrenzen nicht.
-Esc schließt die Suche und setzt den Cursor an den angesprungenen Treffer (nicht in gesperrten Absätzen). Ersetzen gibt
-es in Word-Dateien nicht. Auf älteren Webviews ohne CSS Custom Highlight API (etwa Safari vor 17.2) springt die Suche
-zum Treffer, hebt ihn aber nicht hervor.
+Esc schließt die Suche und setzt den Cursor an den angesprungenen Treffer (nicht in gesperrten Absätzen). Im Editor
+lässt sich der markierte Treffer oder alles auf einmal ersetzen (ein Schritt für Rückgängig, Regeln für reguläre
+Ausdrücke wie beim Text, siehe unten). Der neue Text bekommt das Format, mit dem der Treffer beginnt; gesperrte Absätze
+bleiben unverändert. Auf älteren Webviews ohne CSS Custom Highlight API (etwa Safari vor 17.2) springt die Suche zum
+Treffer, hebt ihn aber nicht hervor.
 
 Beim Speichern werden nur geänderte Absätze neu geschrieben; Seitenlayout, Kopf- und Fußzeilen, Schriften, Farben und
 das übrige Dokument bleiben erhalten. Absätze mit Bildern, Links, Feldern, Fußnoten, Kommentaren, Änderungsverfolgung

@@ -1,5 +1,5 @@
 'use strict';
-// Suche (und Ersetzen im Editor) in der Vorschau: markiert Treffer in der Markdown-Ansicht, im Editor (ui/editor.js)
+// Suche (und Ersetzen im Text- und Word-Editor) in der Vorschau: markiert Treffer in der Markdown-Ansicht, im Editor (ui/editor.js)
 // in der Excel-Tabelle (ui/xlsxedit.js)
 // oder im Word-Editor (ui/docxedit.js).
 window.createFind = (body, editor) => {
@@ -110,7 +110,7 @@ window.createFind = (body, editor) => {
     clearTimeout(pending);
     clear();
     count.textContent = '';
-    swap.hidden = !editing(); // Ersetzen gibt es nur im Editor.
+    swap.hidden = !editing() && !finder()?.replace; // Ersetzen gibt es im Text- und im Word-Editor.
     if (bar.hidden || !input.value) return;
     if (editing()) hits = matches(editor.value, MAX_HITS).map((m) => ({ from: m.index, to: m.index + m[0].length }));
     else if (finder()) {
@@ -129,7 +129,8 @@ window.createFind = (body, editor) => {
 
   // Ersetzt den markierten Treffer und springt zum nächsten dahinter.
   function replaceOne() {
-    if (!editing() || !hits.length) return;
+    if (!editing()) return replaceInWord();
+    if (!hits.length) return;
     const m = matches(editor.value, cur + 1)[cur];
     if (!m) return;
     const text = replacement(m);
@@ -141,13 +142,36 @@ window.createFind = (body, editor) => {
 
   // Ersetzt alle Treffer, auch die über der Markierungsgrenze, in einem Schritt.
   function replaceAll() {
-    if (!editing() || !input.value) return;
+    if (!input.value) return;
+    if (!editing()) return replaceAllInWord();
     const all = matches(editor.value);
     if (!all.length) return;
     // Jeder Treffer einzeln: So bleiben Ansicht und Cursor stehen.
     editor.replace(all.map((m) => ({ from: m.index, to: m.index + m[0].length, insert: replacement(m) })));
     run(cur, false);
     toast(tr('preview.replaced', all.length));
+  }
+
+  function replaceInWord() {
+    if (!finder()?.replace) return;
+    run(cur, false); // Die Treffer könnten noch vom Stand vor der letzten Eingabe sein.
+    if (!hits.length) return;
+    const re = pattern();
+    const done = own.replace((text) => matches(text, Infinity, re), replacement, hits[cur]);
+    if (!done.count) { toast(tr('preview.locked')); show(cur + 1); return; }
+    run(cur, false);
+    // Weiter beim ersten Treffer hinter dem eingesetzten Text.
+    show(Math.max(hits.findIndex((x) => (x.p === done.p ? x.from >= done.end : done.p.compareDocumentPosition(x.p) & Node.DOCUMENT_POSITION_FOLLOWING)), 0));
+  }
+
+  function replaceAllInWord() {
+    const word = finder();
+    const re = pattern();
+    if (!word?.replace || !re) return;
+    const done = word.replace((text) => matches(text, Infinity, re), replacement);
+    if (!done.count && !done.locked) return;
+    run(cur, false);
+    toast(done.locked ? tr('preview.replacedLocked', done.count, done.locked) : tr('preview.replaced', done.count));
   }
 
   // Nach jedem Wechsel des Inhalts aufrufen.

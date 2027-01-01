@@ -115,6 +115,7 @@ window.createDocxEditor = (html, changed) => {
     typing = ''; current = null;
     const p = paragraphs()[state.index];
     if (p) select(p, state.at);
+    else page.focus({ preventScroll: true }); // Sonst erreicht das nächste Strg+Z den Editor nicht.
     changed();
   }
 
@@ -321,16 +322,16 @@ window.createDocxEditor = (html, changed) => {
     return hits;
   }
 
-  function rangeOf({ p, from, to }, nodes) {
-    const range = document.createRange();
+  // Anfang und Ende eines Treffers als Knoten und Zeichenposition.
+  function bounds({ p, from, to }, nodes) {
     const first = nodes.findLast((x) => x.at <= from);
     const last = nodes.findLast((x) => x.at < to);
-    if (!first || !last) range.selectNodeContents(p); // Treffer nur aus Zeilenumbrüchen
-    else {
-      range.setStart(first.node, Math.min(from - first.at, first.node.length));
-      range.setEnd(last.node, Math.min(to - last.at, last.node.length));
-    }
-    return range;
+    // Treffer nur aus Zeilenumbrüchen: den ganzen Absatz nehmen.
+    if (!first || !last) return { startContainer: p, startOffset: 0, endContainer: p, endOffset: p.childNodes.length };
+    return {
+      startContainer: first.node, startOffset: Math.min(from - first.at, first.node.length),
+      endContainer: last.node, endOffset: Math.min(to - last.at, last.node.length),
+    };
   }
 
   // Markiert ohne Eingriff ins Dokument, damit Speichern und Rückgängig unberührt bleiben.
@@ -342,7 +343,8 @@ window.createDocxEditor = (html, changed) => {
     const nodes = new Map();
     const ranges = hits.map((hit) => {
       if (!nodes.has(hit.p)) nodes.set(hit.p, content(hit.p).nodes);
-      return rangeOf(hit, nodes.get(hit.p));
+      // Keine Range: Die würde jeder Änderung folgen; bei vielen Treffern dauert Ersetzen dann Sekunden.
+      return new StaticRange(bounds(hit, nodes.get(hit.p)));
     });
     CSS.highlights.set('find-hit', new Highlight(...ranges));
     if (ranges[cur]) {
@@ -354,16 +356,52 @@ window.createDocxEditor = (html, changed) => {
 
   function reveal(hit) {
     if (!hit.p.isConnected) return; // Rückgängig hat die Absätze ersetzt; die neue Suche folgt gleich.
-    const at = rangeOf(hit, content(hit.p).nodes).getBoundingClientRect();
+    const b = bounds(hit, content(hit.p).nodes);
+    const range = document.createRange();
+    range.setStart(b.startContainer, b.startOffset);
+    range.setEnd(b.endContainer, b.endOffset);
+    const at = range.getBoundingClientRect();
     const view = page.getBoundingClientRect();
     if (at.top < view.top || at.bottom > view.bottom) page.scrollTop += at.top - view.top - page.clientHeight / 3;
   }
+  // Ersetzt den Treffer `only` oder ohne ihn alle Treffer, als ein Schritt für Rückgängig. Gesperrte Absätze bleiben.
+  // Der neue Text bekommt das Format, mit dem der Treffer beginnt.
+  function replace(matches, textFor, only) {
+    const targets = only ? [only.p].filter((p) => p.isConnected && isEditable(p)) : paragraphs();
+    const changes = targets.map((p) => {
+      const parts = pieces(p);
+      const found = matches(textOf(parts));
+      return { p, parts, found: only ? found.filter((m) => m.index === only.from) : found };
+    }).filter((x) => x.found.length);
+    const locked = only ? 0 : $$('.docx-p.locked', page).reduce((n, p) => n + matches(content(p).text).length, 0);
+    const done = { count: 0, locked, p: null, end: 0 };
+    if (!changes.length) return done;
+    remember();
+    for (const { p, parts, found } of changes) {
+      const out = [];
+      let rest = parts;
+      let pos = 0; // Stelle im alten Text, an der `rest` beginnt
+      for (const m of found) {
+        const [keep, tail] = cut(rest, m.index - pos);
+        const [old, after] = cut(tail, m[0].length);
+        const text = textFor(m);
+        for (const x of keep) out.push(x);
+        out.push({ ...old[0], text });
+        rest = after; pos = m.index + m[0].length;
+        done.count += 1; done.p = p; done.end = m.index + text.length;
+      }
+      fill(p, [...out, ...rest]);
+    }
+    changed();
+    return done;
+  }
+
   // Nach dem Schließen der Suche steht der Cursor beim Treffer, sonst könnte man weit weg davon weiterschreiben.
   function resume(hit) {
     if (isEditable(hit?.p) && hit.p.isConnected) select(hit.p, hit.from);
     else page.focus({ preventScroll: true });
   }
-  el.finder = { search, mark, reveal, resume };
+  el.finder = { search, mark, reveal, resume, replace };
 
   // Form, die docx_edit::Block erwartet.
   const blocks = () => paragraphs().map((p) => ({

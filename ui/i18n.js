@@ -413,6 +413,7 @@ const TEXTS = {
   'preview.replace': ['Ersetzen', 'Replace', '替换'],
   'preview.replaceAll': ['Alle ersetzen', 'Replace all', '全部替换'],
   'preview.replaced': ['{0} Treffer ersetzt.', 'Matches replaced: {0}', '已替换 {0} 处。'],
+  'preview.replacedLocked': ['{0} Treffer ersetzt, {1} in gesperrten Absätzen unverändert.', 'Matches replaced: {0}. Unchanged in locked paragraphs: {1}', '已替换 {0} 处，锁定段落中的 {1} 处未更改。'],
   'preview.full': ['Vollbild', 'Full screen', '全屏'],
   'preview.fullExit': ['Vollbild beenden (Esc)', 'Exit full screen (Esc)', '退出全屏 (Esc)'],
   'preview.saving': ['Wird noch gespeichert …', 'Still saving …', '正在保存 …'],
