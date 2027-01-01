@@ -2,13 +2,14 @@
 // Editor für Word-Dateien: jeder Absatz ist ein eigenes Eingabefeld, gesperrte bleiben stehen.
 // Änderungen an Formatierung und Absätzen bauen die Absätze aus Textstücken { text, r, f, cls } neu auf.
 window.createDocxEditor = (html, changed) => {
-  const MAX_UNDO = 100;
   const KINDS = ['p', 'h1', 'h2', 'h3', 'ul', 'ol'];
   const FORMATS = { b: 'B, STRONG', i: 'I, EM', u: 'U' };
   const EDITABLE = '.docx-p:not(.locked)';
 
   const page = h('div', { class: 'docx-page' });
   page.innerHTML = html; // Kommt aus dem Backend, das allen Text der Datei maskiert.
+  // Jeder Schritt ist eine Kopie des Dokuments; bei langen Dokumenten werden es deshalb weniger.
+  const maxUndo = Math.max(10, Math.min(100, Math.floor(500_000 / $$('.docx-p', page).length)));
   let current = null; // zuletzt benutzter Absatz
   let undo = [];
   let redo = [];
@@ -103,7 +104,7 @@ window.createDocxEditor = (html, changed) => {
     return { nodes: [...page.childNodes].map((n) => n.cloneNode(true)), index: paragraphs().indexOf(p), at: s?.start ?? 0 };
   }
   function remember() {
-    undo = [...undo.slice(1 - MAX_UNDO), snapshot()];
+    undo = [...undo.slice(1 - maxUndo), snapshot()];
     redo = []; typing = '';
   }
   function restore(from, to) {

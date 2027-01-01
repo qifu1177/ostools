@@ -9,10 +9,10 @@ use zip::result::ZipError;
 use zip::ZipArchive;
 
 /// Grenze je XML-Teil (entpackt); mehr würde die Oberfläche ausbremsen.
-pub const MAX_XML: u64 = 8 * 1024 * 1024;
+pub const MAX_XML: u64 = 32 * 1024 * 1024;
 /// Grenze für alle eingebetteten Bilder zusammen.
 const MAX_IMAGES: u64 = 30 * 1024 * 1024;
-const MAX_NODES: u32 = 500_000;
+const MAX_NODES: u32 = 3_000_000;
 /// Tiefer verschachtelte Inhalte werden ausgelassen, sonst läuft der Stapel über.
 const MAX_DEPTH: usize = 64;
 
@@ -41,7 +41,7 @@ pub(crate) fn xml(zip: &mut ZipArchive<File>, name: &str) -> Result<Option<Strin
 
 pub(crate) fn parse(source: &str) -> Result<Document<'_>, String> {
     let options = ParsingOptions { nodes_limit: MAX_NODES, ..ParsingOptions::default() };
-    Document::parse_with_options(source, options).map_err(|_| invalid())
+    Document::parse_with_options(source, options).map_err(|e| if matches!(e, roxmltree::Error::NodesLimitReached) { msg("err.docx_too_big", &[]) } else { invalid() })
 }
 
 // Word schreibt Elemente und Attribute mit Namensraum; hier genügt der Name dahinter.

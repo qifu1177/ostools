@@ -16,7 +16,7 @@ const MAX_ROWS: u32 = 2_000;
 const SPARE_ROWS: u32 = 20;
 const SPARE_COLS: u32 = 3;
 const MAX_SHEETS: usize = 100;
-const MAX_NODES: u32 = 2_000_000;
+const MAX_NODES: u32 = 5_000_000;
 /// Grenzen des Dateiformats.
 pub(crate) const LAST_ROW: u32 = 1_048_576;
 pub(crate) const LAST_COL: u32 = 16_384;

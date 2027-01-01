@@ -247,6 +247,9 @@ Beim Speichern werden nur geänderte Absätze neu geschrieben; Seitenlayout, Kop
 das übrige Dokument bleiben erhalten. Absätze mit Bildern, Links, Feldern, Fußnoten, Kommentaren, Änderungsverfolgung
 oder Abschnittswechseln sind gesperrt (grauer Balken), ebenso Inhaltssteuerelemente wie manche Inhaltsverzeichnisse.
 Wurde die Datei inzwischen geändert, wird nicht gespeichert. Das ältere Format `.doc` wird nicht unterstützt.
+Der Text des Dokuments darf entpackt bis zu 32 MB XML umfassen. Bei sehr langen Dokumenten (zehntausende Absätze)
+reagiert der Editor spürbar verzögert, und Rückgängig reicht weniger weit zurück (ab 5000 Absätzen weniger als 100
+Schritte, mindestens 10). Eingebettete Bilder werden bis zusammen 30 MB angezeigt.
 
 Excel-Dateien (.xlsx, .xlsm) werden als Tabelle mit einem Reiter je Blatt angezeigt; „Bearbeiten“ macht die Zellen
 änderbar. Enter springt zur Zelle darunter, Umschalt+Enter nach oben, Esc nimmt die Änderung der Zelle zurück.
@@ -260,6 +263,7 @@ Gesperrt sind geschützte Blätter, Kopfzeilen von Tabellen, Matrixformeln und d
 Blätter und Zeilen lassen sich nicht anlegen oder löschen; hinter den Daten steht etwas Platz für neue Einträge.
 Gezeigt werden höchstens 2000 Zeilen, 100 Spalten und 20 000 Zellen je Blatt; Farben, Schriften und Spaltenbreiten
 werden nicht dargestellt, Zahlenformate nur für Datum und Prozent. Das ältere Format `.xls` wird nicht unterstützt.
+Entpackt darf ein Blatt bis zu 32 MB XML umfassen, alle Blätter zusammen bis zu 64 MB.
 
 HTML wird als Seite gezeigt, „Bearbeiten“ wechselt zum Quelltext. JavaScript läuft, auch aus dem Internet geladenes;
 die Seite kommt dabei weder an die App noch kann sie den Inhalt von Dateien per `fetch` lesen. Deshalb stehen

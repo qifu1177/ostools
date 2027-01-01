@@ -1872,6 +1872,10 @@ fn docx_weist_anderes_ab() {
     let gross = vec![b' '; docx::MAX_XML as usize + 1];
     docx_datei(&t.p("a/gross.docx"), &[("word/document.xml", &gross)]);
     assert_eq!(docx::to_html(&t.s("a/gross.docx")).unwrap_err(), "err.docx_too_big");
+    // Auch zu viele Elemente heißen „zu groß“, nicht „unlesbar“.
+    let viele = word("document", &format!("<w:body>{}</w:body>", "<a/>".repeat(3_000_000)));
+    docx_datei(&t.p("a/viele.docx"), &[("word/document.xml", viele.as_bytes())]);
+    assert_eq!(docx::to_html(&t.s("a/viele.docx")).unwrap_err(), "err.docx_too_big");
 }
 
 fn stueck(r: Option<usize>, text: &str) -> docx_edit::Run {
