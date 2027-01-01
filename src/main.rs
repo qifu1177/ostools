@@ -318,6 +318,11 @@ async fn preview_sqlite_export(jobs: State<'_, Jobs>, id: String, path: String, 
 async fn postgres_run(jobs: State<'_, Jobs>, id: String, target: postgres::Target, sql: String) -> Result<postgres::Outcome, String> {
     job(jobs, id, move |cancel| postgres::run(&target, &sql, cancel)).await
 }
+/// Über job_cancel abbrechbar.
+#[tauri::command]
+async fn postgres_structure(jobs: State<'_, Jobs>, id: String, target: postgres::Target) -> Result<Vec<postgres::Table>, String> {
+    job(jobs, id, move |cancel| postgres::structure(&target, cancel)).await
+}
 #[tauri::command]
 async fn preview_markdown(text: String) -> Result<String, String> {
     blocking(move || Ok(preview::markdown(&text))).await
@@ -748,6 +753,7 @@ fn main() {
             preview_sqlite_script,
             preview_sqlite_export,
             postgres_run,
+            postgres_structure,
             term_open,
             term_write,
             term_resize,

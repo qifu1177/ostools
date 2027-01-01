@@ -2586,6 +2586,8 @@ fn postgres_unreachable_and_cancelled() {
     assert!(error.starts_with("err.pg\u{1f}"), "{error}");
     let error = postgres::run(&pg_target(1), "SELECT 1", &AtomicBool::new(true)).unwrap_err();
     assert_eq!(error, "err.pg_cancelled");
+    let error = postgres::structure(&pg_target(1), &AtomicBool::new(false)).unwrap_err();
+    assert!(error.starts_with("err.pg\u{1f}"), "{error}");
 }
 
 /// Braucht einen Server: HM_PG_PORT=<Port> mit Benutzer postgres und Passwort test auf 127.0.0.1.
@@ -2637,6 +2639,21 @@ fn postgres_scripts() {
     });
     assert_eq!(error, "err.pg_cancelled");
     assert!(started.elapsed().as_secs() < 10);
+
+    // Struktur: Schlüssel (ohne INCLUDE-Spalten), Views, Partitionen und leere Tabellen
+    run("DROP SCHEMA IF EXISTS hms CASCADE; CREATE SCHEMA hms;\n\
+        CREATE TABLE hms.a (x int, y varchar(5) NOT NULL, z text, PRIMARY KEY (y, x) INCLUDE (z));\n\
+        ALTER TABLE hms.a ADD weg int; ALTER TABLE hms.a DROP weg;\n\
+        CREATE VIEW hms.b AS SELECT z FROM hms.a; CREATE TABLE hms.c ();\n\
+        CREATE TABLE hms.p (id int) PARTITION BY RANGE (id);\n\
+        CREATE TABLE hms.p1 PARTITION OF hms.p FOR VALUES FROM (0) TO (9);").unwrap();
+    let all = postgres::structure(&target, &AtomicBool::new(false)).unwrap();
+    assert!(all.iter().all(|t| t.schema != "pg_catalog" && t.schema != "information_schema"));
+    let found: Vec<_> = all.iter().filter(|t| t.schema == "hms").collect();
+    assert_eq!(found.iter().map(|t| (t.name.as_str(), t.view)).collect::<Vec<_>>(), [("a", false), ("b", true), ("c", false), ("p", false)]);
+    let columns: Vec<_> = found[0].columns.iter().map(|c| (c.name.as_str(), c.kind.as_str(), c.key, c.not_null)).collect();
+    assert_eq!(columns, [("x", "integer", true, true), ("y", "character varying(5)", true, true), ("z", "text", false, false)]);
+    assert!(found[2].columns.is_empty());
 
     let wrong = postgres::Target { password: "falsch".into(), ..pg_target(target.port) };
     let error = postgres::run(&wrong, "SELECT 1", &AtomicBool::new(false)).unwrap_err();

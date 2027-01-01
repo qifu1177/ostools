@@ -669,6 +669,8 @@ const TEXTS = {
   'err.api_spec_big': ['Die Beschreibung ist zu groß (über 20 MB).', 'The description is too large (over 20 MB).', '描述文件过大（超过 20 MB）。'],
   'err.api_spec_empty': ['Die Beschreibung enthält keine Anfragen.', 'The description contains no requests.', '描述中没有任何接口。'],
   'nav.pgsql': ['PostgreSQL: SQL-Skripte', 'PostgreSQL: SQL scripts', 'PostgreSQL：SQL 脚本'],
+  'pg.connect': ['Verbinden', 'Connect', '连接'],
+  'pg.structure': ['Datenbankstruktur', 'Database structure', '数据库结构'],
   'pg.host': ['Server', 'Host', '主机'],
   'pg.port': ['Port', 'Port', '端口'],
   'pg.database': ['Datenbank', 'Database', '数据库'],

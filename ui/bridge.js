@@ -60,6 +60,7 @@
     },
     postgres: {
       run: (id, target, sql) => call('postgres_run', { id, target, sql }),
+      structure: (id, target) => call('postgres_structure', { id, target }),
     },
     browser: {
       show: (id, address, area) => call('browser_show', { id, address, area }),

@@ -1,4 +1,4 @@
-//! PostgreSQL: SQL-Skripte auf einem Server ausführen.
+//! PostgreSQL: SQL-Skripte auf einem Server ausführen und die Datenbankstruktur lesen.
 use crate::msg;
 use futures_util::StreamExt;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
@@ -68,15 +68,45 @@ pub struct Outcome {
     pub statements: usize,
 }
 
+/// Tabelle oder View mit ihren Spalten.
+#[derive(Debug, Serialize)]
+pub struct Table {
+    pub schema: String,
+    pub name: String,
+    pub view: bool,
+    pub columns: Vec<Column>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Column {
+    pub name: String,
+    pub kind: String,
+    /// Teil des Primärschlüssels.
+    pub key: bool,
+    pub not_null: bool,
+}
+
+/// Ohne Systemschemas; von partitionierten Tabellen nur die übergeordnete.
+const STRUCTURE: &str = "
+    SELECT n.nspname, c.relname, c.relkind IN ('v', 'm'), a.attname, format_type(a.atttypid, a.atttypmod),
+           coalesce(a.attnum = ANY(i.indkey[0:i.indnkeyatts - 1]), false), a.attnotnull
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    LEFT JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+    LEFT JOIN pg_index i ON i.indrelid = c.oid AND i.indisprimary
+    WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND NOT c.relispartition
+      AND n.nspname <> 'information_schema' AND n.nspname !~ '^pg_'
+    ORDER BY n.nspname, c.relname, a.attnum";
+
 /// Führt das Skript auf einer eigenen Verbindung aus. Ohne BEGIN/COMMIT ist es für den Server eine
 /// einzige Transaktion: Bei einem Fehler bleibt nichts davon bestehen.
 pub fn run(target: &Target, sql: &str, cancel: &AtomicBool) -> Result<Outcome, String> {
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| msg("err.pg", &[&e.to_string()]))?;
-    let result = runtime.block_on(execute(target, sql, cancel));
-    if result.is_err() && cancel.load(Ordering::Relaxed) {
-        return Err(msg("err.pg_cancelled", &[]));
-    }
-    result
+    session(target, cancel, async |client| script(client, sql).await)
+}
+
+/// Verbindet und liest Tabellen und Views der Datenbank.
+pub fn structure(target: &Target, cancel: &AtomicBool) -> Result<Vec<Table>, String> {
+    session(target, cancel, tables)
 }
 
 async fn cancelled(cancel: &AtomicBool) {
@@ -85,7 +115,17 @@ async fn cancelled(cancel: &AtomicBool) {
     }
 }
 
-async fn execute(target: &Target, sql: &str, cancel: &AtomicBool) -> Result<Outcome, String> {
+/// Eigene Verbindung für einen Auftrag, über cancel abbrechbar.
+fn session<T>(target: &Target, cancel: &AtomicBool, work: impl AsyncFnOnce(&Client) -> Result<T, String>) -> Result<T, String> {
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| msg("err.pg", &[&e.to_string()]))?;
+    let result = runtime.block_on(execute(target, cancel, work));
+    if result.is_err() && cancel.load(Ordering::Relaxed) {
+        return Err(msg("err.pg_cancelled", &[]));
+    }
+    result
+}
+
+async fn execute<T>(target: &Target, cancel: &AtomicBool, work: impl AsyncFnOnce(&Client) -> Result<T, String>) -> Result<T, String> {
     let tls = connector(target.tls)?;
     let mut config = Config::new();
     config.host(&target.host).port(target.port).user(&target.user).password(&target.password).application_name("Harbormaster");
@@ -107,7 +147,7 @@ async fn execute(target: &Target, sql: &str, cancel: &AtomicBool) -> Result<Outc
 
     let token = client.cancel_token();
     let result = {
-        let work = script(&client, sql);
+        let work = work(&client);
         tokio::pin!(work);
         tokio::select! {
             done = &mut work => done,
@@ -122,6 +162,22 @@ async fn execute(target: &Target, sql: &str, cancel: &AtomicBool) -> Result<Outc
     drop(client);
     let _ = tokio::time::timeout(Duration::from_secs(2), connection).await;
     result
+}
+
+async fn tables(client: &Client) -> Result<Vec<Table>, String> {
+    let failed = |e: tokio_postgres::Error| fail(&e, "");
+    let mut tables: Vec<Table> = Vec::new();
+    for row in client.query(STRUCTURE, &[]).await.map_err(failed)? {
+        let (schema, name): (String, String) = (row.get(0), row.get(1));
+        if tables.last().is_none_or(|t| t.schema != schema || t.name != name) {
+            tables.push(Table { schema, name, view: row.get(2), columns: Vec::new() });
+        }
+        // Eine Tabelle ohne Spalten liefert eine Zeile mit NULL.
+        if let (Some(column), Some(table)) = (row.get::<_, Option<String>>(3), tables.last_mut()) {
+            table.columns.push(Column { name: column, kind: row.get(4), key: row.get(5), not_null: row.get(6) });
+        }
+    }
+    Ok(tables)
 }
 
 async fn script(client: &Client, sql: &str) -> Result<Outcome, String> {

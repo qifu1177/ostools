@@ -245,6 +245,7 @@ unverschlüsselt, ebenso alles andere in der Datei.
 Der Menüpunkt **PostgreSQL** in der Titelleiste führt SQL-Skripte auf einem PostgreSQL-Server aus.
 
 - Verbindung angeben (Server, Port, Datenbank, Benutzer, Passwort); ohne Datenbank gilt der Benutzername. Das Passwort wird nicht gespeichert, die übrigen Angaben schon.
+- **Verbinden** (oder Enter in einem Verbindungsfeld) zeigt links die Struktur: Schemas, Tabellen und Views mit Spalten, Typ, Primärschlüssel (PK) und NOT NULL. Systemschemas und einzelne Partitionen fehlen. Nach jedem Skript wird die Struktur neu gelesen; jedes Lesen und Ausführen nutzt eine eigene Verbindung.
 - Skript eingeben oder eine `.sql`-Datei laden (UTF-8, höchstens 5 MB), dann ausführen (auch Strg/Cmd+Enter). Das Ausführen lässt sich abbrechen.
 - Jede Anweisung hat ihr eigenes Ergebnis; angezeigt werden höchstens 1000 Zeilen je Ergebnis und 100 Ergebnisse.
 - Ohne `BEGIN`/`COMMIT` läuft das ganze Skript als eine Transaktion: Bei einem Fehler bleibt nichts davon bestehen. Ein `BEGIN` ohne `COMMIT` wird verworfen.
