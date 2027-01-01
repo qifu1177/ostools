@@ -439,6 +439,8 @@ dialog p { white-space: pre-wrap; }
 .docx-p:hover:not(.locked) { background: var(--shallow); }
 .docx-p.locked { color: var(--ink-2); border-left: 3px solid var(--coast); padding-left: 6px; }
 .docx-p img { max-width: 100%; }
+::highlight(find-hit) { background-color: var(--land); }
+::highlight(find-current) { background-color: var(--mark); color: var(--mark-ink); }
 .docx-p[data-kind=h1] { font-size: 1.7em; font-weight: 700; }
 .docx-p[data-kind=h2] { font-size: 1.4em; font-weight: 700; }
 .docx-p[data-kind=h3] { font-size: 1.2em; font-weight: 700; }

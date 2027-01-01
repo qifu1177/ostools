@@ -134,7 +134,7 @@
   async function editWord(mine) {
     const opened = await api.preview.docxOpen(file.path);
     if (mine !== token) return;
-    const word = createDocxEditor(opened.html, () => status());
+    const word = createDocxEditor(opened.html, () => { status(); find.update(); });
     office = { ...word, store: (path) => { const blocks = word.blocks(); return (expected) => api.preview.docxSave(path, blocks, expected); } };
     doc = { mtime: opened.mtime };
     ui.body.replaceChildren(office.el);

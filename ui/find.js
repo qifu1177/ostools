@@ -1,6 +1,7 @@
 'use strict';
 // Suche (und Ersetzen im Editor) in der Vorschau: markiert Treffer in der Markdown-Ansicht, im Editor (ui/editor.js)
-// oder in der Excel-Tabelle (ui/xlsxedit.js).
+// in der Excel-Tabelle (ui/xlsxedit.js)
+// oder im Word-Editor (ui/docxedit.js).
 window.createFind = (body, editor) => {
   const MAX_HITS = 2000; // Mehr Markierungen würden die Oberfläche ausbremsen.
   const BIG = 1 << 20; // Ab dieser Länge wird beim Tippen erst nach einer Pause neu gesucht.
@@ -9,7 +10,7 @@ window.createFind = (body, editor) => {
   let hits = [];
   let cur = -1;
   let box = null;     // Markdown-Ansicht mit den Markierungen; sonst null
-  let grid = null;    // Excel-Tabelle mit den Markierungen; sonst null
+  let own = null;     // Excel-Tabelle oder Word-Editor mit den Markierungen; sonst null
   let regex = false;  // Die Eingabe ist ein regulärer Ausdruck.
 
   const input = h('input', { type: 'search', spellcheck: 'false', 'data-i18n-placeholder': 'preview.search', 'data-i18n-aria': 'preview.search', oninput: () => run(0) });
@@ -26,16 +27,15 @@ window.createFind = (body, editor) => {
 
   const view = () => body.querySelector('.markdown');
   const editing = () => editor.el.isConnected;
-  const sheets = () => body.querySelector('.xlsx')?.finder;
-  const supported = () => editing() || view() !== null || Boolean(sheets());
+  const finder = () => body.querySelector('.xlsx, .docx-edit')?.finder;
+  const supported = () => editing() || view() !== null || Boolean(finder());
   // Bei einem ungültigen Ausdruck kommt null zurück. Mit 'm' gelten ^ und $ je Zeile.
   function pattern() {
     if (!regex) return new RegExp(input.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu');
     try { return new RegExp(input.value, 'gimu'); } catch { return null; }
   }
   // Leere Treffer (etwa von a* oder ^) lassen sich weder markieren noch ersetzen.
-  function matches(text, limit = Infinity) {
-    const re = pattern();
+  function matches(text, limit = Infinity, re = pattern()) {
     const found = [];
     for (const m of re ? text.matchAll(re) : []) {
       if (m[0] && found.push(m) >= limit) break;
@@ -60,9 +60,9 @@ window.createFind = (body, editor) => {
 
   function clear() {
     if (box) { box.querySelectorAll('mark.find-hit').forEach((m) => m.replaceWith(m.textContent)); box.normalize(); }
-    else if (grid) grid.mark([], -1);
+    else if (own) own.mark([], -1);
     else if (hits.length) editor.mark([], -1);
-    box = null; grid = null; hits = []; cur = -1;
+    box = null; own = null; hits = []; cur = -1;
   }
 
   // Treffer, die über mehrere Textknoten reichen (etwa halb fett), werden nicht gefunden.
@@ -95,9 +95,9 @@ window.createFind = (body, editor) => {
       previous?.classList.remove('current');
       hits[cur].classList.add('current');
       if (scroll) hits[cur].scrollIntoView({ block: 'nearest' });
-    } else if (grid) {
-      grid.mark(hits, cur);
-      if (scroll) grid.reveal(hits[cur]);
+    } else if (own) {
+      own.mark(hits, cur);
+      if (scroll) own.reveal(hits[cur]);
     } else {
       editor.mark(hits, cur);
       if (scroll) editor.reveal(hits[cur].from);
@@ -113,11 +113,10 @@ window.createFind = (body, editor) => {
     swap.hidden = !editing(); // Ersetzen gibt es nur im Editor.
     if (bar.hidden || !input.value) return;
     if (editing()) hits = matches(editor.value, MAX_HITS).map((m) => ({ from: m.index, to: m.index + m[0].length }));
-    else if (sheets()) {
-      grid = sheets();
-      const re = pattern();
-      const test = (text) => { for (const m of text.matchAll(re)) if (m[0]) return true; return false; };
-      hits = re ? grid.search(test, MAX_HITS) : [];
+    else if (finder()) {
+      own = finder();
+      const re = pattern(); // einmal für alle Zellen bzw. Absätze
+      hits = re ? own.search((text, limit) => matches(text, limit, re), MAX_HITS) : [];
     } else { box = view(); hits = markAll(box); }
     if (hits.length) show(Math.min(Math.max(at, 0), hits.length - 1), scroll); else count.textContent = pattern() ? '0/0' : tr('err.regex');
   }
@@ -155,11 +154,11 @@ window.createFind = (body, editor) => {
   function refresh() {
     button.hidden = !supported();
     bar.hidden = !wanted || !supported();
-    run(cur, !sheets()); // Nach dem Speichern bleiben Blatt und Seite der Tabelle stehen.
+    run(cur, !finder()); // Nach dem Speichern bleibt die Stelle in Tabelle und Word-Editor stehen.
   }
 
-  // Nach Änderungen an Tabellenzellen: Treffer neu bestimmen, ohne wegzuspringen.
-  // Erst nach einer Pause: Bei großen Blättern würde eine Suche je Tastendruck das Tippen bremsen.
+  // Nach Änderungen an Tabellenzellen oder im Word-Editor: Treffer neu bestimmen, ohne wegzuspringen.
+  // Erst nach einer Pause: Bei großen Dateien würde eine Suche je Tastendruck das Tippen bremsen.
   const update = () => {
     if (bar.hidden) return;
     clearTimeout(pending);
@@ -174,8 +173,10 @@ window.createFind = (body, editor) => {
   }
 
   function close() {
+    const at = own, hit = hits[cur];
     wanted = false; bar.hidden = true; clear();
-    body.querySelector('.cm-content, .markdown, .xlsx-grid')?.focus();
+    if (at?.resume) at.resume(hit); // Word-Editor
+    else body.querySelector('.cm-content, .markdown, .xlsx-grid')?.focus();
   }
 
   input.addEventListener('keydown', (e) => {

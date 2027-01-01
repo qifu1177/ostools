@@ -117,8 +117,8 @@ window.createXlsxView = (sheets, { editing, start = 0, startPage = 0, startColPa
     }
   }
 
-  // Treffer in allen Blättern, zeilenweise; `test` prüft den angezeigten bzw. geänderten Zelltext.
-  function search(test, limit) {
+  // Treffer in allen Blättern, zeilenweise, im angezeigten bzw. geänderten Zelltext.
+  function search(matches, limit) {
     const hits = [];
     for (const [index, sheet] of sheets.entries()) {
       const texts = new Map(sheet.cells.map((c) => [`${c.row},${c.col}`, c]));
@@ -126,7 +126,7 @@ window.createXlsxView = (sheets, { editing, start = 0, startPage = 0, startColPa
       // Neu gefüllte Zellen hängen hinten an und gehören an ihren Platz.
       const list = [...texts.values()].sort((a, b) => a.row - b.row || a.col - b.col);
       for (const { row, col, text } of list) {
-        if (!text || !test(text)) continue;
+        if (!text || !matches(text, 1).length) continue;
         // Von verbundenen Zellen überdeckter Inhalt ist nicht zu sehen.
         const hidden = sheet.merges.some(([r, c, height, width]) => row >= r && row < r + height && col >= c && col < c + width && (row !== r || col !== c));
         if (!hidden && hits.push({ sheet: index, row, col }) >= limit) return hits;

@@ -241,7 +241,11 @@ Word-Dateien (.docx) werden angezeigt und lassen sich mit „Bearbeiten“ ände
 Listen, Tabellen, einfache Zeichenformate und Bilder (PNG, JPEG, GIF); die Lupe sucht dort wie in der Markdown-Ansicht.
 Der Editor kann Text ändern, fett, kursiv und unterstrichen setzen, Absätze anlegen und löschen (auch in Tabellenzellen)
 sowie Text, Überschrift 1–3, Aufzählung und Nummerierung wählen, mit Rückgängig und Wiederholen. Eingefügt wird nur
-reiner Text. Eine Suche gibt es im Editor nicht.
+reiner Text. Die Lupe (Strg+F) sucht auch im Editor, einschließlich gesperrter Absätze, mit höchstens 2000 Treffern und
+wahlweise mit regulärem Ausdruck; Treffer über Formatierungsgrenzen hinweg werden gefunden, über Absatzgrenzen nicht.
+Esc schließt die Suche und setzt den Cursor an den angesprungenen Treffer (nicht in gesperrten Absätzen). Ersetzen gibt
+es in Word-Dateien nicht. Auf älteren Webviews ohne CSS Custom Highlight API (etwa Safari vor 17.2) springt die Suche
+zum Treffer, hebt ihn aber nicht hervor.
 
 Beim Speichern werden nur geänderte Absätze neu geschrieben; Seitenlayout, Kopf- und Fußzeilen, Schriften, Farben und
 das übrige Dokument bleiben erhalten. Absätze mit Bildern, Links, Feldern, Fußnoten, Kommentaren, Änderungsverfolgung

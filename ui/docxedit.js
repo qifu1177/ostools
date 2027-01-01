@@ -6,7 +6,7 @@ window.createDocxEditor = (html, changed) => {
   const FORMATS = { b: 'B, STRONG', i: 'I, EM', u: 'U' };
   const EDITABLE = '.docx-p:not(.locked)';
 
-  const page = h('div', { class: 'docx-page' });
+  const page = h('div', { class: 'docx-page', tabindex: '-1' });
   page.innerHTML = html; // Kommt aus dem Backend, das allen Text der Datei maskiert.
   // Jeder Schritt ist eine Kopie des Dokuments; bei langen Dokumenten werden es deshalb weniger.
   const maxUndo = Math.max(10, Math.min(100, Math.floor(500_000 / $$('.docx-p', page).length)));
@@ -295,6 +295,75 @@ window.createDocxEditor = (html, changed) => {
   page.addEventListener('mousedown', () => { typing = ''; });
   page.addEventListener('dragstart', (e) => e.preventDefault());
   page.addEventListener('focusin', (e) => { current = e.target.closest(EDITABLE); sync(); });
+
+  // ---------- Suche (ui/find.js) ----------
+  // Text eines Absatzes, auch über Formatgrenzen hinweg, mit den Knoten zu den Zeichenpositionen.
+  function content(p) {
+    const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    const nodes = [];
+    let text = '';
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (node.nodeType === Node.TEXT_NODE) { nodes.push({ node, at: text.length }); text += node.data; }
+      // Ein <br> am Ende ist nur der Platzhalter für die leere letzte Zeile.
+      else if (node.nodeName === 'BR' && node !== p.lastChild) text += '\n';
+    }
+    return { text, nodes };
+  }
+
+  // Treffer in allen Absätzen, auch den gesperrten; `matches(text, limit)` kommt aus ui/find.js.
+  function search(matches, limit) {
+    const hits = [];
+    for (const p of $$('.docx-p', page)) {
+      for (const m of matches(content(p).text, limit - hits.length)) hits.push({ p, from: m.index, to: m.index + m[0].length });
+      if (hits.length >= limit) break;
+    }
+    return hits;
+  }
+
+  function rangeOf({ p, from, to }, nodes) {
+    const range = document.createRange();
+    const first = nodes.findLast((x) => x.at <= from);
+    const last = nodes.findLast((x) => x.at < to);
+    if (!first || !last) range.selectNodeContents(p); // Treffer nur aus Zeilenumbrüchen
+    else {
+      range.setStart(first.node, Math.min(from - first.at, first.node.length));
+      range.setEnd(last.node, Math.min(to - last.at, last.node.length));
+    }
+    return range;
+  }
+
+  // Markiert ohne Eingriff ins Dokument, damit Speichern und Rückgängig unberührt bleiben.
+  function mark(hits, cur) {
+    if (!window.Highlight) return; // ältere Webviews: nur das Hinrollen
+    CSS.highlights.delete('find-hit');
+    CSS.highlights.delete('find-current');
+    if (!hits.length) return;
+    const nodes = new Map();
+    const ranges = hits.map((hit) => {
+      if (!nodes.has(hit.p)) nodes.set(hit.p, content(hit.p).nodes);
+      return rangeOf(hit, nodes.get(hit.p));
+    });
+    CSS.highlights.set('find-hit', new Highlight(...ranges));
+    if (ranges[cur]) {
+      const highlight = new Highlight(ranges[cur]);
+      highlight.priority = 1;
+      CSS.highlights.set('find-current', highlight);
+    }
+  }
+
+  function reveal(hit) {
+    if (!hit.p.isConnected) return; // Rückgängig hat die Absätze ersetzt; die neue Suche folgt gleich.
+    const at = rangeOf(hit, content(hit.p).nodes).getBoundingClientRect();
+    const view = page.getBoundingClientRect();
+    if (at.top < view.top || at.bottom > view.bottom) page.scrollTop += at.top - view.top - page.clientHeight / 3;
+  }
+  // Nach dem Schließen der Suche steht der Cursor beim Treffer, sonst könnte man weit weg davon weiterschreiben.
+  function resume(hit) {
+    if (isEditable(hit?.p) && hit.p.isConnected) select(hit.p, hit.from);
+    else page.focus({ preventScroll: true });
+  }
+  el.finder = { search, mark, reveal, resume };
 
   // Form, die docx_edit::Block erwartet.
   const blocks = () => paragraphs().map((p) => ({
