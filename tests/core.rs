@@ -1,6 +1,7 @@
 use harbormaster::api;
 use harbormaster::archive::{self, Archived};
 use harbormaster::{docx, docx_edit};
+use harbormaster::{xlsx, xlsx_edit};
 use harbormaster::files::{self, Clash, Conflict, Mode, TransferRequest, TransferResult};
 use harbormaster::net::{self, EndRequest, ScanRequest};
 use harbormaster::git::{self, Action, ResetMode, Target};
@@ -2049,4 +2050,121 @@ fn docx_lesezeichen_bleiben_an_ihrem_text() {
     docx_edit::save(&path, &[block(Some(0), "p", vec![]), neu], mtime).unwrap();
     let xml = teil(&file, "word/document.xml");
     assert!(xml.find("<w:bookmarkStart").unwrap() > xml.find("</w:p>").unwrap(), "{xml}");
+}
+
+fn excel_datei(t: &Tmp, sheet: &str) -> String {
+    let main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    let rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    let workbook = format!(r#"<workbook xmlns="{main}" xmlns:r="{rel}"><sheets><sheet name="Eins" sheetId="1" r:id="rId1"/></sheets></workbook>"#);
+    let rels = format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{rel}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="{rel}/calcChain" Target="calcChain.xml"/></Relationships>"#);
+    let types = r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/xl/calcChain.xml" ContentType="x"/></Types>"#;
+    let strings = format!(r#"<sst xmlns="{main}"><si><t>Name</t></si><si><r><t>Ro</t></r><r><t>t</t></r></si></sst>"#);
+    let styles = format!(r#"<styleSheet xmlns="{main}"><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="10"/></cellXfs></styleSheet>"#);
+    let sheet = format!(r#"<worksheet xmlns="{main}">{sheet}</worksheet>"#);
+    docx_datei(
+        &t.p("a/x.xlsx"),
+        &[
+            ("[Content_Types].xml", types.as_bytes()),
+            ("xl/workbook.xml", workbook.as_bytes()),
+            ("xl/_rels/workbook.xml.rels", rels.as_bytes()),
+            ("xl/sharedStrings.xml", strings.as_bytes()),
+            ("xl/styles.xml", styles.as_bytes()),
+            ("xl/worksheets/sheet1.xml", sheet.as_bytes()),
+            ("xl/calcChain.xml", b"<calcChain/>"),
+            ("xl/media/bild.bin", b"bleibt"),
+        ],
+    );
+    t.s("a/x.xlsx")
+}
+
+const BLATT: &str = r#"<dimension ref="A1:C2"/><sheetData><row r="1" spans="1:3"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row><row r="2"><c r="A2" s="1"><v>45658</v></c><c r="B2" s="2"><v>0.25</v></c><c r="C2"><f>B2*2</f><v>0.5</v></c><c r="D2"><f>C2+1</f><v></v></c></row></sheetData><mergeCells><mergeCell ref="A4:B4"/></mergeCells>"#;
+
+fn zelle(opened: &xlsx::Opened, row: u32, col: u32) -> Option<&xlsx::Cell> {
+    opened.sheets[0].cells.iter().find(|c| c.row == row && c.col == col)
+}
+
+fn text(opened: &xlsx::Opened, row: u32, col: u32) -> &str {
+    zelle(opened, row, col).map_or("", |c| c.text.as_str())
+}
+
+fn aenderung(row: u32, col: u32, value: &str) -> xlsx_edit::Change {
+    xlsx_edit::Change { sheet: 0, row, col, value: value.into() }
+}
+
+#[test]
+fn xlsx_wird_gelesen() {
+    let t = Tmp::new();
+    let opened = xlsx::open(&excel_datei(&t, BLATT)).unwrap();
+    assert_eq!(opened.sheets[0].name, "Eins");
+    assert_eq!((text(&opened, 0, 0), text(&opened, 0, 1)), ("Name", "Rot"));
+    assert_eq!((text(&opened, 1, 0), text(&opened, 1, 1), text(&opened, 1, 2)), ("2025-01-01", "25%", "0.5"));
+    assert_eq!(zelle(&opened, 1, 2).unwrap().input.as_deref(), Some("=B2*2"));
+    assert_eq!(text(&opened, 1, 3), "=C2+1");
+    assert_eq!(opened.sheets[0].merges, [[3, 0, 1, 2]]);
+}
+
+#[test]
+fn xlsx_speichert_nur_geaenderte_zellen() {
+    let t = Tmp::new();
+    let path = excel_datei(&t, BLATT);
+    let before = xlsx::open(&path).unwrap();
+    let changes = [
+        aenderung(0, 0, "<neu> & \"alt\""),
+        aenderung(1, 0, "02.02.2025"),
+        aenderung(1, 1, "50%"),
+        aenderung(1, 2, "007"),
+        aenderung(2, 0, "1,5"),
+        aenderung(4, 3, "=A3*2"),
+    ];
+    xlsx_edit::save(&path, &changes, before.mtime).unwrap();
+    let after = xlsx::open(&path).unwrap();
+    assert_eq!(text(&after, 0, 0), "<neu> & \"alt\"");
+    assert_eq!(text(&after, 0, 1), "Rot");
+    assert_eq!((text(&after, 1, 0), text(&after, 1, 1), text(&after, 1, 2)), ("2025-02-02", "50%", "007"));
+    assert_eq!(text(&after, 2, 0), "1.5");
+    assert!(zelle(&after, 2, 0).unwrap().number);
+    assert_eq!(zelle(&after, 4, 3).unwrap().input.as_deref(), Some("=A3*2"));
+    let mut zip = zip::ZipArchive::new(fs::File::open(&path).unwrap()).unwrap();
+    // Die Formel in C2 ist weg, also auch die Rechenkette.
+    assert!(zip.index_for_name("xl/calcChain.xml").is_none());
+    assert!(zip.index_for_name("xl/media/bild.bin").is_some());
+    let workbook = std::io::read_to_string(zip.by_name("xl/workbook.xml").unwrap()).unwrap();
+    assert!(workbook.contains("fullCalcOnLoad=\"1\""), "{workbook}");
+}
+
+#[test]
+fn xlsx_lehnt_ab_und_laesst_die_datei_heil() {
+    let t = Tmp::new();
+    let shared = r#"<sheetData><row r="1"><c r="A1"><f t="shared" ref="A1:A2" si="0">1+1</f><v>2</v></c></row></sheetData>"#;
+    let path = excel_datei(&t, shared);
+    let mtime = xlsx::open(&path).unwrap().mtime;
+    let before = fs::read(&path).unwrap();
+    assert_eq!(xlsx_edit::save(&path, &[aenderung(0, 0, "3")], mtime).unwrap_err(), "err.xlsx_locked");
+    assert_eq!(xlsx_edit::save(&path, &[aenderung(u32::MAX, 0, "3")], mtime).unwrap_err(), "err.xlsx_value");
+    assert_eq!(xlsx_edit::save(&path, &[aenderung(0, 1, "3")], mtime - 1000.0).unwrap_err(), "err.docx_changed");
+    assert_eq!(fs::read(&path).unwrap(), before);
+    fs::write(t.p("a/kein.xlsx"), "kein Zip").unwrap();
+    assert_eq!(xlsx::open(&t.s("a/kein.xlsx")).unwrap_err(), "err.not_xlsx");
+}
+
+#[test]
+fn xlsx_sperrt_tabellenkopf_und_matrixformel() {
+    let t = Tmp::new();
+    let sheet = r#"<sheetData><row r="1"><c r="A1" t="s"><v>0</v></c></row><row r="2"><c r="A2"><v>1</v></c><c r="B2"><f t="array" ref="B2:C2">A2:A3</f><v>1</v></c><c r="C2"><v>2</v></c></row></sheetData>"#;
+    let path = excel_datei(&t, sheet);
+    let mut zip = zip::ZipWriter::new_append(fs::OpenOptions::new().read(true).write(true).open(&path).unwrap()).unwrap();
+    for (name, data) in [
+        ("xl/worksheets/_rels/sheet1.xml.rels", r#"<Relationships><Relationship Id="rId1" Type="x/table" Target="../tables/table1.xml"/></Relationships>"#),
+        ("xl/tables/table1.xml", r#"<table ref="A1:A2"/>"#),
+    ] {
+        std::io::Write::write_all(&mut { zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap(); &mut zip }, data.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap();
+    let opened = xlsx::open(&path).unwrap();
+    let locked = |row, col| zelle(&opened, row, col).unwrap().locked;
+    assert_eq!((locked(0, 0), locked(1, 0), locked(1, 1), locked(1, 2)), (true, false, true, true));
+    for (row, col) in [(0, 0), (1, 2)] {
+        assert_eq!(xlsx_edit::save(&path, &[aenderung(row, col, "neu")], opened.mtime).unwrap_err(), "err.xlsx_locked");
+    }
+    xlsx_edit::save(&path, &[aenderung(1, 0, "5")], opened.mtime).unwrap();
 }

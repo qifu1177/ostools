@@ -78,6 +78,8 @@
       docx: (path) => call('preview_docx', { path }),
       docxOpen: (path) => call('preview_docx_open', { path }),
       docxSave: (path, blocks, expected) => call('preview_docx_save', { path, blocks, expected }),
+      xlsxOpen: (path) => call('preview_xlsx_open', { path }),
+      xlsxSave: (path, changes, expected) => call('preview_xlsx_save', { path, changes, expected }),
       // Bilder gehen roh über die Brücke: davor der Änderungszeitpunkt bzw. die Angaben zum Ziel.
       readImage: async (path) => {
         const data = await call('preview_read_image', { path });

@@ -1,5 +1,5 @@
 'use strict';
-// Vorschau anstelle eines der beiden Fenster: Bild, Video, PDF, Word, Markdown, HTML und Text (PNG, JPEG, Word, Markdown, HTML und Text bearbeitbar).
+// Vorschau anstelle eines der beiden Fenster: Bild, Video, PDF, Word, Excel, Markdown, HTML und Text (PNG, JPEG, Word, Excel, Markdown, HTML und Text bearbeitbar).
 (() => {
   const api = window.api;
   const KINDS = {
@@ -7,6 +7,7 @@
     video: ['mp4', 'm4v', 'mov', 'webm', 'ogv'],
     pdf: ['pdf'],
     docx: ['docx'],
+    xlsx: ['xlsx', 'xlsm'],
     markdown: ['md', 'markdown', 'mdown', 'mkd'],
     html: ['html', 'htm'],
   };
@@ -27,8 +28,9 @@
   let latest = null;    // zuletzt ausgewählter Eintrag
   let doc = null;       // { text, crlf, mtime } bei Text und Markdown, { mtime } beim Bearbeiten eines Bilds
   let picture = null;   // Bildeditor
-  let word = null;      // Word-Editor
-  let editing = false;  // Markdown, HTML: Quelltext statt Ansicht; Bild, Word: Editor statt Anzeige
+  let office = null;    // Word- oder Excel-Editor; store(path) liefert das Speichern des jetzigen Stands
+  let sheet = 0;        // gezeigtes Blatt einer Excel-Datei
+  let editing = false;  // Markdown, HTML: Quelltext statt Ansicht; Bild, Word, Excel: Editor statt Anzeige
   let saving = false;
   let token = 0;
   let pages = 0;
@@ -52,18 +54,18 @@
   el.replaceChildren(head, find.bar, ui.hint, ui.body);
   translate(el);
 
-  const dirty = () => (picture || word ? (picture ?? word).dirty() : doc !== null && doc.text !== undefined && ui.area.value !== doc.text);
+  const dirty = () => (picture || office ? (picture ?? office).dirty() : doc !== null && doc.text !== undefined && ui.area.value !== doc.text);
   const say = (node, key) => { node.dataset.i18n = key; node.textContent = key ? tr(key) : ''; };
   const message = (key) => { const p = h('p', { class: 'empty' }); say(p, key); ui.body.replaceChildren(p); find.refresh(); };
 
   function status() {
     const changed = dirty();
     if (picture) picture.el.inert = saving;
-    if (word) word.el.inert = saving;
+    if (office) office.el.inert = saving;
     ui.name.textContent = file?.name ?? tr('preview.title');
     ui.name.title = file?.path ?? '';
     ui.copy.hidden = !file || kindOf(file.name) !== 'image';
-    ui.mode.hidden = !file || !(imageType(file.name) || kindOf(file.name) === 'docx' || (doc && RENDERED.includes(kindOf(file.name))));
+    ui.mode.hidden = !file || !(imageType(file.name) || ['docx', 'xlsx'].includes(kindOf(file.name)) || (doc && RENDERED.includes(kindOf(file.name))));
     setIcon(ui.mode, editing ? 'eye' : 'rename', editing ? 'preview.render' : 'preview.edit');
     ui.save.hidden = ui.discard.hidden = !doc;
     ui.save.disabled = ui.discard.disabled = !changed || saving;
@@ -129,9 +131,23 @@
   async function editWord(mine) {
     const opened = await api.preview.docxOpen(file.path);
     if (mine !== token) return;
-    word = createDocxEditor(opened.html, () => status());
+    const editor = createDocxEditor(opened.html, () => status());
+    office = { ...editor, store: (path) => { const blocks = editor.blocks(); return (expected) => api.preview.docxSave(path, blocks, expected); } };
     doc = { mtime: opened.mtime };
-    ui.body.replaceChildren(word.el);
+    ui.body.replaceChildren(office.el);
+    find.refresh();
+    status();
+  }
+
+  async function showSheets(mine) {
+    const opened = await api.preview.xlsxOpen(file.path);
+    if (mine !== token) return;
+    const view = createXlsxView(opened.sheets, { editing, start: sheet, changed: () => status(), onSheet: (i) => { sheet = i; } });
+    if (editing) {
+      office = { ...view, store: (path) => { const changes = view.changes(); return (expected) => api.preview.xlsxSave(path, changes, expected); } };
+      doc = { mtime: opened.mtime };
+    }
+    ui.body.replaceChildren(view.el);
     find.refresh();
     status();
   }
@@ -145,7 +161,7 @@
 
   async function load(next) {
     const mine = ++token;
-    file = next; doc = null; picture = null; word = null;
+    file = next; doc = null; picture = null; office = null;
     status();
     if (!next) { message('preview.none'); return; }
     message('preview.loading');
@@ -164,6 +180,8 @@
         const html = await api.preview.docx(next.path);
         if (mine !== token) return;
         if (html) show(html); else message('preview.empty');
+      } else if (kind === 'xlsx') {
+        await showSheets(mine);
       } else if (editing && imageType(next.name)) {
         await edit(mine);
       } else {
@@ -186,7 +204,7 @@
     latest = next;
     if (dirty() || saving || picture?.busy()) { status(); return; }
     if (next?.path === file?.path && next?.mtime === file?.mtime && next?.size === file?.size) return;
-    if (next?.path !== file?.path) editing = false;
+    if (next?.path !== file?.path) { editing = false; sheet = 0; }
     load(next);
   }
 
@@ -210,11 +228,10 @@
     const { path } = file;
     try {
       const image = picture ? await picture.encode() : null;
-      const blocks = word?.blocks();
+      const store = office?.store(path);
       const put = image
         ? (expected) => api.preview.writeImage(path, image.bytes, expected)
-        : blocks ? (expected) => api.preview.docxSave(path, blocks, expected)
-          : (expected) => api.preview.write(path, text, doc.crlf, expected);
+        : store ?? ((expected) => api.preview.write(path, text, doc.crlf, expected));
       const done = await write(put, doc.mtime);
       if (!done) return false;
       image?.commit();
@@ -223,12 +240,12 @@
       file = { ...file, mtime: done.mtime, size: done.size };
       if (same) latest = file;
       toast(tr('preview.saved', file.name));
-      // Die Nummern der Absätze gelten nur für den gelesenen Stand: neu lesen.
-      if (blocks) {
-        const top = $('.docx-page', ui.body).scrollTop;
+      // Word und Excel: Der Editor gilt nur für den gelesenen Stand, also neu lesen.
+      if (store) {
+        const scroller = () => $('.docx-page, .xlsx-grid', ui.body);
+        const { scrollTop, scrollLeft } = scroller();
         await load(file);
-        const view = $('.docx-page', ui.body);
-        if (view) view.scrollTop = top;
+        scroller()?.scrollTo(scrollLeft, scrollTop);
       }
       return !dirty();
     } catch (e) {
@@ -240,9 +257,9 @@
   }
 
   function discard() {
-    if (!picture && !word) ui.area.value = doc.text;
+    if (!picture && !office) ui.area.value = doc.text;
     // Neu lesen: Die Datei kann sich inzwischen geändert haben oder die Auswahl gewechselt sein.
-    if (picture || word || latest?.path !== file.path) editing = false;
+    if (picture || office || latest?.path !== file.path) editing = false;
     load(latest);
   }
 
@@ -276,11 +293,11 @@
     async close() {
       if (!(await leave())) return false;
       setFull(false); find.close();
-      isOpen = false; el.hidden = true; token++; file = null; doc = null; picture = null; word = null; latest = null;
+      isOpen = false; el.hidden = true; token++; file = null; doc = null; picture = null; office = null; latest = null;
       ui.body.replaceChildren();
       return true;
     },
-    focus() { (ui.body.querySelector('textarea, .markdown, .docx-p[contenteditable], canvas, video, iframe') ?? ui.save).focus(); },
+    focus() { (ui.body.querySelector('textarea, .markdown, .docx-p[contenteditable], td[contenteditable], .xlsx-grid, canvas, video, iframe') ?? ui.save).focus(); },
   };
 
   // Läuft vor dem Tastaturkürzel-Handler in files.js (Skriptreihenfolge).

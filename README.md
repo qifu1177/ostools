@@ -226,7 +226,7 @@ Ein kopiertes Passwort bleibt in der Zwischenablage, bis etwas anderes kopiert w
 ## Vorschau
 
 F3 oder der Knopf „Vorschau“ in der Mitte zeigt die im aktiven Fenster ausgewählte Datei anstelle des anderen Fensters:
-Bild, Video, PDF, Word (.docx), Markdown, HTML oder Text. Ist im aktiven Fenster ein Terminal- oder Git-Tab offen, ersetzt die Vorschau
+Bild, Video, PDF, Word (.docx), Excel (.xlsx, .xlsm), Markdown, HTML oder Text. Ist im aktiven Fenster ein Terminal- oder Git-Tab offen, ersetzt die Vorschau
 dieses Fenster und zeigt die Auswahl des anderen. Der Vorschau-Knopf in der Aktionsleiste eines Fensters erscheint,
 sobald dort genau eine Datei ausgewählt ist, und zeigt sie immer anstelle des linken Fensters.
 Text, Markdown und HTML (UTF-8, bis 2 MB) lassen sich bearbeiten und speichern, ebenso PNG- und JPEG-Bilder (bis 50 MB
@@ -247,6 +247,19 @@ Beim Speichern werden nur geänderte Absätze neu geschrieben; Seitenlayout, Kop
 das übrige Dokument bleiben erhalten. Absätze mit Bildern, Links, Feldern, Fußnoten, Kommentaren, Änderungsverfolgung
 oder Abschnittswechseln sind gesperrt (grauer Balken), ebenso Inhaltssteuerelemente wie manche Inhaltsverzeichnisse.
 Wurde die Datei inzwischen geändert, wird nicht gespeichert. Das ältere Format `.doc` wird nicht unterstützt.
+
+Excel-Dateien (.xlsx, .xlsm) werden als Tabelle mit einem Reiter je Blatt angezeigt; „Bearbeiten“ macht die Zellen
+änderbar. Enter springt zur Zelle darunter, Umschalt+Enter nach oben, Esc nimmt die Änderung der Zelle zurück.
+Eingaben werden wie folgt gespeichert: Zahlen (Komma oder Punkt als Dezimaltrenner, ohne Tausendertrennzeichen),
+Datum (`31.12.2027` oder `2027-12-31`) in Datumszellen, `30` oder `30%` in Prozentzellen, `=A1*2` als Formel (englische
+Funktionsnamen und Komma als Trenner, wie in der Datei), alles andere als Text. Ein vorangestelltes `'` erzwingt Text.
+Formeln rechnet die App nicht aus: Sie zeigt die zuletzt gespeicherten Ergebnisse, Excel berechnet beim Öffnen neu.
+
+Beim Speichern werden nur geänderte Zellen neu geschrieben; Formate, Diagramme, Makros und das übrige bleiben erhalten.
+Gesperrt sind geschützte Blätter, Kopfzeilen von Tabellen, Matrixformeln und die Ursprungszelle gemeinsamer Formeln.
+Blätter und Zeilen lassen sich nicht anlegen oder löschen; hinter den Daten steht etwas Platz für neue Einträge.
+Gezeigt werden höchstens 2000 Zeilen, 100 Spalten und 20 000 Zellen je Blatt; Farben, Schriften und Spaltenbreiten
+werden nicht dargestellt, Zahlenformate nur für Datum und Prozent. Das ältere Format `.xls` wird nicht unterstützt.
 
 HTML wird als Seite gezeigt, „Bearbeiten“ wechselt zum Quelltext. JavaScript läuft, auch aus dem Internet geladenes;
 die Seite kommt dabei weder an die App noch kann sie den Inhalt von Dateien per `fetch` lesen. Deshalb stehen
@@ -274,11 +287,13 @@ die Ansicht, nicht Esc.
 - `src/preview.rs`: Text und Bilder lesen und speichern, Markdown in HTML wandeln (Bildeditor: `ui/imageedit.js`)
 - `src/docx.rs`: Word-Dateien für die Vorschau in HTML wandeln
 - `src/docx_edit.rs`: Word-Dateien bearbeiten und speichern (Editor: `ui/docxedit.js`)
+- `src/xlsx.rs`: Excel-Dateien für die Vorschau lesen (Oberfläche: `ui/xlsxedit.js`)
+- `src/xlsx_edit.rs`: geänderte Zellen in Excel-Dateien speichern
 - `src/api.rs`: HTTP-Anfragen senden, Swagger/OpenAPI einlesen (Oberfläche: `ui/apitest.js`)
 - `src/browser.rs`: Adresszeile und erlaubte Adressen des Web-Browsers (Oberfläche: `ui/browser.js`)
 - `src/term.rs`: Shell im Pseudoterminal (Oberfläche: `ui/terminal.js`)
 - `src/git.rs`: Git-Befehle aufrufen und auswerten (Oberfläche: `ui/git.js`)
-- `tests/core.rs`: Tests für `net`, `files`, `archive`, `preview`, `docx`, `term`, `git` und `api`
+- `tests/core.rs`: Tests für `net`, `files`, `archive`, `preview`, `docx`, `xlsx`, `term`, `git` und `api`
 - `ui/i18n.js`: alle Texte in drei Sprachen. Das Backend schickt nur Schlüssel (`msg()` in `src/lib.rs`).
 - `ui/`: Oberfläche. `bridge.js` stellt `window.api` bereit, `dnd.js` übernimmt Ziehen und Ablegen.
   Schrift: Archivo (SIL Open Font License)

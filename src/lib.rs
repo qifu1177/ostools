@@ -10,6 +10,8 @@ pub mod net;
 pub mod preview;
 pub mod secrets;
 pub mod term;
+pub mod xlsx;
+pub mod xlsx_edit;
 
 /// Sprachneutrale Meldung: Schlüssel und Werte, durch U+001F getrennt. Übersetzt wird in ui/i18n.js.
 pub fn msg(code: &str, args: &[&str]) -> String {
