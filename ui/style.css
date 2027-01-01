@@ -111,10 +111,14 @@ button > svg { display: block; width: 16px; height: 16px; margin: 0 auto; fill: 
 /* Web-Browser */
 .browser-bar { flex: none; display: flex; align-items: center; gap: 4px; padding: 7px 8px; background: var(--shallow); border-bottom: 1px solid var(--coast); }
 .browser-bar input { flex: 1; min-width: 0; }
-#browser-host { flex: 1; min-height: 0; }
+#browser-host { flex: 1; min-height: 0; overflow: auto; }
 .browser-bar .icon[aria-pressed=true] svg { fill: currentColor; }
 .bookmarks { flex: none; display: flex; gap: 2px; padding: 3px 8px; overflow: auto hidden; background: var(--shallow); border-bottom: 1px solid var(--coast); }
 .bookmarks button { flex: none; max-width: 180px; height: 24px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; border-color: transparent; background: none; }
+.start { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; max-width: 900px; margin: 0 auto; padding: 0 18px 18px; }
+.start button { height: auto; min-width: 0; padding: 10px 12px; text-align: left; }
+.start button > * { display: block; overflow: hidden; text-overflow: ellipsis; }
+.start small { color: var(--ink-2); }
 
 /* Passwörter */
 #view-passwords { flex-direction: row; }

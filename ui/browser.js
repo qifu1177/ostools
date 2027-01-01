@@ -95,22 +95,25 @@
     setIcon(star, 'star', on ? 'browser.unbookmark' : 'browser.bookmark');
     star.setAttribute('aria-pressed', String(on));
     star.disabled = !url;
+    $('#browser-start').hidden = Boolean(url) || !bookmarks.length; // Liste nur im leeren Tab
   }
+  const bookmarkButton = (b, ...content) => h('button', {
+    type: 'button', title: b.url,
+    onclick: (e) => { if (e.metaKey || e.ctrlKey) openTab(b.url); else { input.value = b.url; go(b.url); } },
+    onauxclick: (e) => { if (e.button === 1) openTab(b.url); },
+    oncontextmenu: (e) => {
+      e.preventDefault();
+      openMenu(e.clientX, e.clientY, [
+        { label: tr('browser.openTab'), run: () => openTab(b.url) },
+        { label: tr('browser.unbookmark'), run: () => toggleBookmark(b) },
+      ]);
+    },
+  }, ...content);
   function paintBookmarks() {
     const bar = $('#browser-bookmarks');
-    bar.replaceChildren(...bookmarks.map((b) => h('button', {
-      type: 'button', title: b.url,
-      onclick: (e) => { if (e.metaKey || e.ctrlKey) openTab(b.url); else { input.value = b.url; go(b.url); } },
-      onauxclick: (e) => { if (e.button === 1) openTab(b.url); },
-      oncontextmenu: (e) => {
-        e.preventDefault();
-        openMenu(e.clientX, e.clientY, [
-          { label: tr('browser.openTab'), run: () => openTab(b.url) },
-          { label: tr('browser.unbookmark'), run: () => toggleBookmark(b) },
-        ]);
-      },
-    }, nameOf(b))));
+    bar.replaceChildren(...bookmarks.map((b) => bookmarkButton(b, nameOf(b))));
     bar.hidden = !bookmarks.length;
+    $('#browser-start').replaceChildren(...bookmarks.map((b) => bookmarkButton(b, h('span', {}, nameOf(b)), h('small', {}, b.url))));
   }
   function toggleBookmark({ url, title }) {
     if (!url) return;
