@@ -2582,9 +2582,9 @@ fn pg_target(port: u16) -> postgres::Target {
 #[test]
 fn postgres_unreachable_and_cancelled() {
     // Auf Port 1 lauscht niemand.
-    let error = postgres::run(&pg_target(1), "SELECT 1", &AtomicBool::new(false)).unwrap_err();
+    let error = postgres::run(&pg_target(1), "SELECT 1", true, &AtomicBool::new(false)).unwrap_err();
     assert!(error.starts_with("err.pg\u{1f}"), "{error}");
-    let error = postgres::run(&pg_target(1), "SELECT 1", &AtomicBool::new(true)).unwrap_err();
+    let error = postgres::run(&pg_target(1), "SELECT 1", true, &AtomicBool::new(true)).unwrap_err();
     assert_eq!(error, "err.pg_cancelled");
     let error = postgres::structure(&pg_target(1), &AtomicBool::new(false)).unwrap_err();
     assert!(error.starts_with("err.pg\u{1f}"), "{error}");
@@ -2595,7 +2595,7 @@ fn postgres_unreachable_and_cancelled() {
 fn postgres_scripts() {
     let Ok(port) = std::env::var("HM_PG_PORT") else { return };
     let target = pg_target(port.parse().unwrap());
-    let run = |sql: &str| postgres::run(&target, sql, &AtomicBool::new(false));
+    let run = |sql: &str| postgres::run(&target, sql, true, &AtomicBool::new(false));
 
     let done = run("DROP TABLE IF EXISTS hm; CREATE TABLE hm (id int PRIMARY KEY, name text);\n\
         INSERT INTO hm VALUES (1, 'Ä'), (2, NULL); SELECT id, name FROM hm ORDER BY id;\n\
@@ -2635,7 +2635,7 @@ fn postgres_scripts() {
             std::thread::sleep(std::time::Duration::from_millis(500));
             cancel.store(true, Ordering::Relaxed);
         });
-        postgres::run(&target, "SELECT pg_sleep(30)", &cancel).unwrap_err()
+        postgres::run(&target, "SELECT pg_sleep(30)", true, &cancel).unwrap_err()
     });
     assert_eq!(error, "err.pg_cancelled");
     assert!(started.elapsed().as_secs() < 10);
@@ -2656,9 +2656,77 @@ fn postgres_scripts() {
     assert!(found[2].columns.is_empty());
 
     let wrong = postgres::Target { password: "falsch".into(), ..pg_target(target.port) };
-    let error = postgres::run(&wrong, "SELECT 1", &AtomicBool::new(false)).unwrap_err();
+    let error = postgres::run(&wrong, "SELECT 1", true, &AtomicBool::new(false)).unwrap_err();
     assert!(error.contains("password authentication failed"), "{error}");
     // Der Testserver hat kein TLS: Mit Zertifikatsprüfung darf nichts unverschlüsselt gesendet werden.
     let verify = postgres::Target { tls: postgres::Tls::Verify, ..pg_target(target.port) };
-    assert!(postgres::run(&verify, "SELECT 1", &AtomicBool::new(false)).is_err());
+    assert!(postgres::run(&verify, "SELECT 1", true, &AtomicBool::new(false)).is_err());
+}
+
+/// Wie postgres_scripts: braucht HM_PG_PORT.
+#[test]
+fn postgres_read_only_scripts_and_export() {
+    use sqlite::Script::{Delete, Insert, Update};
+    let Ok(port) = std::env::var("HM_PG_PORT") else { return };
+    let target = pg_target(port.parse().unwrap());
+    let off = AtomicBool::new(false);
+    let write = |sql: &str| postgres::run(&target, sql, true, &off).unwrap();
+    let read = |sql: &str| postgres::run(&target, sql, false, &off);
+    write("DROP SCHEMA IF EXISTS hmr CASCADE; CREATE SCHEMA hmr;\n\
+        CREATE TABLE hmr.p (id int PRIMARY KEY, name text, ok boolean, twice int GENERATED ALWAYS AS (id * 2) STORED);\n\
+        INSERT INTO hmr.p VALUES (1, 'O''Hara; x', true), (2, NULL, false); CREATE VIEW hmr.v AS SELECT name FROM hmr.p;");
+
+    let done = read("-- a; b\n/* c; /* d */ */ SET search_path = hmr; SELECT ';' AS \"a;b\", E'\\';', $x$;$x$; (SELECT * FROM p) ;;").unwrap();
+    assert_eq!((done.statements, done.wrote), (3, false));
+    assert_eq!(done.sets[1].rows[0], [Some(";".to_owned()), Some("';".to_owned()), Some(";".to_owned())]);
+
+    // Nichts davon darf etwas ändern, auch nicht über die Transaktion hinaus.
+    for sql in [
+        "DELETE FROM hmr.p",
+        "WITH d AS (DELETE FROM hmr.p RETURNING *) SELECT * FROM d",
+        "EXPLAIN ANALYZE DELETE FROM hmr.p",
+        "COMMIT; DELETE FROM hmr.p",
+        "SELECT 1; ROLLBACK; BEGIN READ WRITE; DELETE FROM hmr.p; COMMIT",
+        "SET transaction_read_only = off; DELETE FROM hmr.p",
+        "DROP TABLE hmr.p CASCADE",
+        "CREATE FUNCTION hmr.f() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT 1; END",
+    ] {
+        let error = read(sql).unwrap_err();
+        assert!(error == "err.pg_readonly" || error.contains("read-write mode"), "{sql}: {error}");
+    }
+    assert_eq!(read("SELECT * FROM hmr.p").unwrap().sets[0].affected, 2);
+    // Fehler statt Rückfrage, mit der Zeile im Skript
+    let error = read("SELECT 1;\nSELECT 2;\nSELEC 3").unwrap_err();
+    assert!(error.starts_with("err.pg_line\u{1f}3\u{1f}"), "{error}");
+
+    let script = |sql: &str, kind| {
+        let rows = read(sql)?.sets.pop().unwrap().rows;
+        let index = sql.matches(';').count();
+        postgres::script(&target, sql, index, kind, 0, &rows, &off)
+    };
+    let all = "SELECT * FROM hmr.p ORDER BY id";
+    assert_eq!(script(all, Insert).unwrap(), "INSERT INTO \"hmr\".\"p\" (\"id\", \"name\", \"ok\") VALUES (1, 'O''Hara; x', TRUE);\n\
+        INSERT INTO \"hmr\".\"p\" (\"id\", \"name\", \"ok\") VALUES (2, NULL, FALSE);\n");
+    assert!(script(all, Update).unwrap().starts_with("UPDATE \"hmr\".\"p\" SET \"name\" = 'O''Hara; x', \"ok\" = TRUE WHERE \"id\" = 1;\n"));
+    let shown = read(all).unwrap().sets.pop().unwrap().rows;
+    assert_eq!(postgres::script(&target, all, 0, Delete, 1, &shown[1..], &off).unwrap(), "DELETE FROM \"hmr\".\"p\" WHERE \"id\" = 2;\n");
+    assert_eq!(script("SELECT 1", Insert).unwrap_err(), "err.sqlite_no_table");
+    assert_eq!(script("SELECT name FROM hmr.p", Delete).unwrap_err(), "err.sqlite_no_key\u{1f}hmr.p");
+    assert_eq!(script("SELECT id FROM hmr.p", Update).unwrap_err(), "err.sqlite_only_key");
+    let mixed = "SELECT a.id, b.name FROM hmr.p a, hmr.p b WHERE a.id = 2 AND b.id = 1";
+    assert_eq!(script(mixed, Update).unwrap_err(), "err.sqlite_not_in_table\u{1f}hmr.p");
+    write("UPDATE hmr.p SET ok = true WHERE id = 2");
+    assert_eq!(postgres::script(&target, all, 0, Delete, 0, &shown, &off).unwrap_err(), "err.sqlite_changed");
+
+    let tmp = std::env::temp_dir().join(format!("hm-pg-{}", std::process::id()));
+    std::fs::create_dir_all(&tmp).unwrap();
+    let export = |sql: &str| postgres::export_csv(&target, sql, &tmp, &off);
+    let first = export("SELECT 1; SELECT id, name, '' AS e FROM hmr.p ORDER BY id").unwrap();
+    assert_eq!((first.name.as_str(), first.rows), ("postgres.csv", 2));
+    assert_eq!(std::fs::read_to_string(tmp.join(&first.name)).unwrap(), "\u{feff}id,name,e\r\n1,\"O'Hara; x\",\"\"\r\n2,,\"\"\r\n");
+    assert_ne!(export("SELECT 1").unwrap().name, first.name);
+    assert_eq!(export("DELETE FROM hmr.p").unwrap_err(), "err.pg_readonly");
+    assert_eq!(export("-- nichts").unwrap_err(), "err.sqlite_no_result");
+    assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 2);
+    std::fs::remove_dir_all(&tmp).unwrap();
 }

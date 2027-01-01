@@ -332,12 +332,12 @@ pub fn export_csv(path: &str, sql: &str, cancel: &AtomicBool) -> Result<Exported
     result.map(|rows| Exported { name, rows })
 }
 
-fn write_failed(e: io::Error) -> String {
+pub(crate) fn write_failed(e: io::Error) -> String {
     msg("err.write_file", &[&e.to_string()])
 }
 
 /// Legt `wanted` neu an; ist der Name vergeben, mit angehängter Nummer.
-fn new_file(wanted: &Path) -> io::Result<(PathBuf, File)> {
+pub(crate) fn new_file(wanted: &Path) -> io::Result<(PathBuf, File)> {
     let mut target = wanted.to_path_buf();
     loop {
         match File::create_new(&target) {
@@ -359,7 +359,7 @@ fn csv_field(value: ValueRef<'_>) -> String {
     }
 }
 
-fn csv_text(text: &str) -> String {
+pub(crate) fn csv_text(text: &str) -> String {
     // Auch das Semikolon, weil manche Tabellenprogramme daran trennen.
     if text.is_empty() || text.contains([',', ';', '"', '\r', '\n']) {
         format!("\"{}\"", text.replace('"', "\"\""))
@@ -368,7 +368,7 @@ fn csv_text(text: &str) -> String {
     }
 }
 
-fn csv_line(out: &mut impl Write, fields: impl Iterator<Item = String>) -> Result<(), String> {
+pub(crate) fn csv_line(out: &mut impl Write, fields: impl Iterator<Item = String>) -> Result<(), String> {
     write!(out, "{}\r\n", fields.collect::<Vec<_>>().join(",")).map_err(write_failed)
 }
 

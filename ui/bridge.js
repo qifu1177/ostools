@@ -59,7 +59,9 @@
       import: (source) => call('api_import', { source }),
     },
     postgres: {
-      run: (id, target, sql) => call('postgres_run', { id, target, sql }),
+      run: (id, target, sql, write) => call('postgres_run', { id, target, sql, write }),
+      script: (id, target, sql, index, kind, first, rows) => call('postgres_script', { id, target, sql, index, kind, first, rows }),
+      export: (id, target, sql) => call('postgres_export', { id, target, sql }),
       structure: (id, target) => call('postgres_structure', { id, target }),
     },
     browser: {

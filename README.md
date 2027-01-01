@@ -246,9 +246,13 @@ Der Menüpunkt **PostgreSQL** in der Titelleiste führt SQL-Skripte auf einem Po
 
 - Verbindung angeben (Server, Port, Datenbank, Benutzer, Passwort); ohne Datenbank gilt der Benutzername. Das Passwort wird nicht gespeichert, die übrigen Angaben schon.
 - **Verbinden** (oder Enter in einem Verbindungsfeld) zeigt links die Struktur: Schemas, Tabellen und Views mit Spalten, Typ, Primärschlüssel (PK) und NOT NULL. Systemschemas und einzelne Partitionen fehlen. Nach jedem Skript wird die Struktur neu gelesen; jedes Lesen und Ausführen nutzt eine eigene Verbindung.
+- Das Play-Symbol neben einer Tabelle oder View im Baum schreibt ein `SELECT *` in den Editor und führt es aus.
 - Skript eingeben oder eine `.sql`-Datei laden (UTF-8, höchstens 5 MB), dann ausführen (auch Strg/Cmd+Enter). Das Ausführen lässt sich abbrechen.
 - Jede Anweisung hat ihr eigenes Ergebnis; angezeigt werden höchstens 1000 Zeilen je Ergebnis und 100 Ergebnisse.
-- Ohne `BEGIN`/`COMMIT` läuft das ganze Skript als eine Transaktion: Bei einem Fehler bleibt nichts davon bestehen. Ein `BEGIN` ohne `COMMIT` wird verworfen.
+- Gelesen wird ohne Rückfrage, in einer Nur-Lesen-Transaktion. Würde das Skript etwas ändern, fragt die App vorher nach. Ohne Rückfrage laufen nur Anweisungen, die mit `SELECT`, `WITH`, `VALUES`, `TABLE`, `SHOW`, `EXPLAIN`, `SET` oder `RESET` beginnen; auch bei `BEGIN` … `COMMIT` wird also gefragt. Funktionen mit Wirkung außerhalb der Daten (etwa `pg_terminate_backend`) erkennt die Prüfung nicht.
+- Ergebnisse lassen sich wie bei SQLite-Datenbanken (siehe „Vorschau“) markieren und kopieren. Auch die INSERT-, UPDATE- und DELETE-Skripte gibt es; sie landen im Editor und werden nicht ausgeführt. Nach einem ändernden Skript stehen sie erst nach erneutem Lesen zur Verfügung.
+- Der CSV-Knopf führt das Skript im Editor erneut aus (nur lesend) und speichert das ganze Ergebnis der letzten Anweisung mit Spalten im Download-Ordner, ohne etwas zu überschreiben.
+- Nach Bestätigung einer Änderung: Ohne `BEGIN`/`COMMIT` läuft das ganze Skript als eine Transaktion: Bei einem Fehler bleibt nichts davon bestehen. Ein `BEGIN` ohne `COMMIT` wird verworfen.
 - Verschlüsselung: „Wenn möglich“ prüft das Zertifikat **nicht**. Für Server außerhalb des eigenen Rechners oder Netzes „Mit Zertifikatsprüfung“ wählen.
 - Nicht unterstützt: psql-Befehle wie `\dt` oder `\i` und `COPY` über STDIN/STDOUT. Dumps also mit `pg_dump --inserts` erzeugen.
 
@@ -419,6 +423,7 @@ die Ansicht, nicht Esc.
 - `src/preview.rs`: Text und Bilder lesen und speichern, Markdown in HTML wandeln (Bildeditor: `ui/imageedit.js`)
 - `src/sqlite.rs`: SQLite-Datenbanken lesen und SQL ausführen (Oberfläche: `ui/sqliteview.js`)
 - `src/postgres.rs`: SQL-Skripte auf PostgreSQL ausführen (Oberfläche: `ui/pgsql.js`)
+- `ui/resultgrid.js`: Markieren und Kopieren in den Ergebnissen von SQLite und PostgreSQL
 - `src/docx.rs`: Word-Dateien für die Vorschau in HTML wandeln
 - `src/docx_edit.rs`: Word-Dateien bearbeiten und speichern (Editor: `ui/docxedit.js`)
 - `src/xlsx.rs`: Excel-Dateien für die Vorschau lesen (Oberfläche: `ui/xlsxedit.js`)

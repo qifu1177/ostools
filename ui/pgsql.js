@@ -1,11 +1,13 @@
 'use strict';
 // PostgreSQL: Verbinden, Datenbankstruktur ansehen und SQL-Skripte ausführen (Backend: src/postgres.rs).
+// Gelesen wird ohne Rückfrage; vor jeder Änderung an der Datenbank wird gefragt.
 (() => {
   const api = window.api;
   const MAX_FILE = 5 * 1024 * 1024;
   const TLS = ['disable', 'prefer', 'verify'];
   let job = null;     // Kennung des laufenden Skripts
-  let outcome = null; // das angezeigte Ergebnis
+  let outcome = null; // das angezeigte Ergebnis samt SQL und Verbindung
+  let message = null; // Meldung zu Skript oder Export, als Funktion wegen des Sprachwechsels
   let error = null;   // oder die angezeigte Meldung
   let tables = null;  // Struktur der verbundenen Datenbank
   const opened = new Map(); // auf- oder zugeklappt, bleibt beim Neuladen erhalten
@@ -28,11 +30,12 @@
   const link = h('button', { type: 'submit', 'data-i18n': 'pg.connect' });
   const go = iconBtn('play', 'sqlite.run', () => run(), 'ib primary');
   const stop = iconBtn('stop', 'dialog.cancel', () => api.cancel(job).catch(() => {}), 'ib');
+  const csv = iconBtn('save', 'sqlite.export', () => exportCsv(), 'ib');
   const note = h('p', { class: 'sqlite-note', role: 'status' });
   const results = h('div', { class: 'pg-results' });
   const code = h('div', { class: 'pg-editor' });
   const form = h('form', { class: 'pg-connection', onsubmit: (e) => { e.preventDefault(); connect(); } },
-    Object.keys(fields).map(label), h('div', { class: 'pg-actions' }, link, open, go, stop, picker));
+    Object.keys(fields).map(label), h('div', { class: 'pg-actions' }, link, open, go, csv, stop, picker));
   const tree = h('nav', { class: 'pg-tree', 'data-i18n-aria': 'pg.structure', hidden: true });
   const el = $('#view-pgsql');
   el.append(form, h('div', { class: 'pg-body' }, tree, h('div', { class: 'pg-main' }, code, note, results)));
@@ -70,13 +73,8 @@
     editor.load(text);
   }
 
-  const table = (set) => h('table', {},
-    h('thead', {}, h('tr', {}, h('th'), set.columns.map((c) => h('th', { scope: 'col' }, c)))),
-    h('tbody', {}, set.rows.map((row, i) => h('tr', {}, h('th', { scope: 'row' }, String(i + 1)),
-      row.map((v) => h('td', { class: v === null ? 'null' : '', title: v }, v ?? 'NULL'))))));
-
-  function branch(key, open, label, ...kids) {
-    const el = h('details', { open: opened.get(key) ?? open }, h('summary', {}, label), ...kids);
+  function branch(key, open, label, action, ...kids) {
+    const el = h('details', { open: opened.get(key) ?? open }, h('summary', {}, label, action), ...kids);
     el.addEventListener('toggle', () => opened.set(key, el.open));
     return el;
   }
@@ -88,43 +86,82 @@
     if (!tables) return tree.replaceChildren();
     const schemas = new Map();
     for (const t of tables) schemas.set(t.schema, [...(schemas.get(t.schema) ?? []), t]);
-    const nodes = [...schemas].map(([schema, list]) => branch(JSON.stringify([schema]), true, schema,
-      list.map((t) => branch(JSON.stringify([schema, t.name]), false, t.view ? `${t.name} (View)` : t.name, h('ul', {}, t.columns.map(column))))));
+    const nodes = [...schemas].map(([schema, list]) => branch(JSON.stringify([schema]), true, schema, null,
+      list.map((t) => branch(JSON.stringify([schema, t.name]), false, t.view ? `${t.name} (View)` : t.name, selectButton(t), h('ul', {}, t.columns.map(column))))));
     tree.replaceChildren(...(nodes.length ? nodes : [h('p', {}, tr('sqlite.empty'))]));
   }
 
-  function paint() {
+  // Bezeichner in Anführungszeichen, damit auch Leerzeichen und Schlüsselwörter gehen.
+  const quote = (id) => `"${id.replaceAll('"', '""')}"`;
+  const setSql = (insert) => editor.replace({ from: 0, to: editor.length, insert });
+
+  function selectButton(t) {
+    return iconBtn('play', 'pg.select', (e) => {
+      e.preventDefault(); // nicht zugleich auf- oder zuklappen
+      if (job) return;
+      setSql(`SELECT * FROM ${quote(t.schema)}.${quote(t.name)};`);
+      run();
+    });
+  }
+
+  function status() {
     // Beides zugleich: Das Skript lief, aber die Struktur ließ sich danach nicht lesen.
-    note.textContent = job ? tr('sqlite.running') : [
+    note.textContent = job ? tr('sqlite.running') : message ? message() : [
       error && tr(error),
       outcome && tr('pg.done', outcome.statements),
       outcome && outcome.statements > outcome.sets.length && tr('pg.more', outcome.sets.length),
     ].filter(Boolean).join(' · ');
-    results.replaceChildren(...(outcome?.sets ?? []).map((set, i) => {
-      const parts = [
-        tr('pg.statement', i + 1),
-        set.columns.length ? tr('sqlite.rows', set.affected) : tr('pg.affected', set.affected),
-        set.truncated && tr('sqlite.truncated'),
-      ].filter(Boolean);
-      return h('section', {}, h('h2', {}, parts.join(' · ')), set.columns.length ? h('div', { class: 'xlsx-grid' }, table(set)) : null);
-    }));
   }
 
-  // Verbinden und Ausführen teilen sich den Abbrechen-Knopf, deshalb läuft nur eines zur Zeit.
-  async function busy(work) {
+  // Ein Ergebnis mit Zeilen bekommt Markieren, Kopieren und die Skripte.
+  function section(set, index) {
+    const title = h('h2', {}, [
+      tr('pg.statement', index + 1),
+      set.columns.length ? tr('sqlite.rows', set.affected) : tr('pg.affected', set.affected),
+      set.truncated && tr('sqlite.truncated'),
+    ].filter(Boolean).join(' · '));
+    if (!set.columns.length) return h('section', {}, h('header', {}, title));
+    const grid = h('div', { class: 'xlsx-grid', tabindex: '0' }, h('table', {},
+      h('thead', {}, h('tr', {}, h('th'), set.columns.map((c) => h('th', { scope: 'col' }, c)))),
+      h('tbody', {}, set.rows.map((row, i) => h('tr', {}, h('th', { scope: 'row' }, String(i + 1)),
+        row.map((v) => h('td', { class: v === null ? 'null' : '', title: v }, window.cellText(v))))))));
+    // Skripte lesen das Ergebnis erneut; das geht nicht, wenn das SQL etwas ändert.
+    const unusable = !set.rows.length || outcome.wrote;
+    const scripts = () => ['insert', 'update', 'delete'].map((kind) => (
+      { label: tr(`sqlite.script.${kind}`), disabled: unusable || Boolean(job), run: () => script(index, kind, sel.area()) }));
+    const sel = window.bindGrid(grid, () => set, scripts);
+    const take = iconBtn('copy', 'sqlite.copy', () => sel.copy(true), 'ib');
+    const make = iconBtn('lines', 'sqlite.script', () => {
+      const at = make.getBoundingClientRect();
+      openMenu(at.left, at.bottom + 2, scripts());
+    }, 'ib');
+    make.disabled = unusable;
+    return h('section', {}, h('header', {}, title, take, make), grid);
+  }
+
+  function paint() {
+    results.replaceChildren(...(outcome?.sets ?? []).map(section));
+    status();
+  }
+
+  // Alle Aufträge teilen sich den Abbrechen-Knopf, deshalb läuft nur einer zur Zeit.
+  // Ohne repaint bleibt das Ergebnis samt Auswahl stehen.
+  async function busy(work, repaint = true) {
     if (job || !form.reportValidity()) return;
     job = crypto.randomUUID();
-    link.disabled = go.disabled = true; stop.disabled = false;
+    message = null;
+    link.disabled = go.disabled = csv.disabled = true; stop.disabled = false;
     // Während des Auftrags bleibt die Verbindung, wie sie ist.
     for (const field of Object.values(fields)) field.disabled = true;
+    status();
     try {
       await work();
     } finally {
       job = null;
-      link.disabled = go.disabled = false; stop.disabled = true;
+      link.disabled = go.disabled = csv.disabled = false; stop.disabled = true;
       for (const field of Object.values(fields)) field.disabled = false;
       drawTree();
-      paint();
+      if (repaint) paint(); else status();
     }
   }
 
@@ -141,7 +178,7 @@
     const to = target(); // vor dem Sperren der Felder lesen
     return busy(async () => {
       outcome = error = null;
-      paint();
+      results.replaceChildren();
       await readStructure(to);
     });
   }
@@ -152,15 +189,58 @@
     const to = target();
     return busy(async () => {
       outcome = error = null;
-      paint();
+      results.replaceChildren();
+      let write = false;
       try {
-        outcome = await api.postgres.run(job, to, sql);
+        let answer;
+        try {
+          answer = await api.postgres.run(job, to, sql, false);
+        } catch (e) {
+          if (e.message !== 'err.pg_readonly') throw e;
+          const ok = await ask({ title: tr('sqlite.writeTitle', to.database || to.user), body: tr('sqlite.writeBody'), buttons: [{ label: tr('sqlite.run'), value: 'ok', kind: 'danger' }] });
+          if (ok !== 'ok') throw e;
+          write = true;
+          answer = await api.postgres.run(job, to, sql, true);
+        }
+        outcome = { ...answer, sql, to };
       } catch (e) {
         error = e.message;
       }
       // Das Skript kann die Struktur geändert haben.
-      if (tables) await readStructure(to);
+      if (write && tables) await readStructure(to);
     });
+  }
+
+  // Schreibt das Skript für die markierten Zeilen (ohne Markierung: alle) in den Editor, ohne es auszuführen.
+  function script(index, kind, area) {
+    const { sql, to, sets } = outcome;
+    const a = area ?? { top: 0, bottom: sets[index].rows.length - 1 };
+    const rows = sets[index].rows.slice(a.top, a.bottom + 1);
+    return busy(async () => {
+      try {
+        setSql(await api.postgres.script(job, to, sql, index, kind, a.top, rows));
+        message = () => tr('sqlite.scripted', rows.length);
+      } catch (e) {
+        const { message: text } = e;
+        message = () => tr(text);
+      }
+    }, false);
+  }
+
+  // Führt das SQL erneut aus (nur lesend) und speichert das ganze Ergebnis im Download-Ordner.
+  function exportCsv() {
+    const sql = editor.value;
+    if (!sql.trim()) return;
+    const to = target();
+    return busy(async () => {
+      try {
+        const done = await api.postgres.export(job, to, sql);
+        message = () => tr('pg.exported', done.name, done.rows);
+      } catch (e) {
+        const { message: text } = e;
+        message = () => tr(text);
+      }
+    }, false);
   }
 
   window.initPgsql = (stored) => {

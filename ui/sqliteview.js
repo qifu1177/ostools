@@ -9,8 +9,6 @@ window.createSqliteView = (path, name, first) => {
   let busy = false;
   let alive = true;
   let result = null;   // das angezeigte Ergebnis
-  let from = null;     // Ecken der Auswahl als [Zeile, Spalte]
-  let to = null;
 
   const picker = h('select', { 'data-i18n-aria': 'sqlite.table', onchange: () => choose() });
   const columns = h('p', { class: 'sqlite-columns' });
@@ -18,7 +16,7 @@ window.createSqliteView = (path, name, first) => {
   const go = iconBtn('play', 'sqlite.run', () => run(), 'ib primary');
   const stop = iconBtn('stop', 'dialog.cancel', () => api.cancel(job).catch(() => {}), 'ib');
   const csv = iconBtn('save', 'sqlite.export', () => exportCsv(), 'ib');
-  const take = iconBtn('copy', 'sqlite.copy', () => copy(true), 'ib');
+  const take = iconBtn('copy', 'sqlite.copy', () => sel.copy(true), 'ib');
   const make = iconBtn('lines', 'sqlite.script', () => {
     const at = make.getBoundingClientRect();
     openMenu(at.left, at.bottom + 2, scripts());
@@ -28,6 +26,7 @@ window.createSqliteView = (path, name, first) => {
   const el = h('div', { class: 'sqlite' },
     h('div', { class: 'sqlite-bar' }, picker, go, take, make, csv, stop), columns, input, note, grid);
   stop.disabled = take.disabled = make.disabled = true;
+  const sel = window.bindGrid(grid, () => result, () => scripts());
 
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); run(); }
@@ -67,54 +66,12 @@ window.createSqliteView = (path, name, first) => {
     } catch (e) { if (alive) note.textContent = tr(e.message); }
   }
 
-  const shown = (value) => (value === null ? 'NULL' : typeof value === 'object' ? `BLOB (${value.blob} B)` : String(value));
-
-  // Markieren und Kopieren im Ergebnis, wie in einer Tabellenkalkulation.
   function reset(answer) {
-    result = answer; from = to = null;
+    result = answer;
+    sel.clear();
     take.disabled = !answer?.columns.length;
     // Skripte lesen das Ergebnis erneut; das geht nicht, wenn das SQL etwas ändert.
     make.disabled = !answer?.rows.length || answer.wrote;
-  }
-
-  const area = () => from && {
-    top: Math.min(from[0], to[0]), bottom: Math.max(from[0], to[0]),
-    left: Math.min(from[1], to[1]), right: Math.max(from[1], to[1]),
-  };
-
-  function mark() {
-    const a = area();
-    [...(grid.querySelector('tbody')?.rows ?? [])].forEach((line, r) => [...line.cells].slice(1).forEach((td, c) => {
-      td.classList.toggle('picked', Boolean(a) && r >= a.top && r <= a.bottom && c >= a.left && c <= a.right);
-    }));
-  }
-
-  // Zeilennummer wählt die Zeile, Spaltenkopf die Spalte, die Ecke alles.
-  function pick(cell, extend) {
-    if (!result?.rows.length) return;
-    const row = cell.closest('thead') ? null : cell.parentElement.sectionRowIndex;
-    const col = cell.cellIndex === 0 ? null : cell.cellIndex - 1;
-    const start = extend && from ? from : [row ?? 0, col ?? 0];
-    from = [row === null ? 0 : start[0], col === null ? 0 : start[1]];
-    to = [row ?? result.rows.length - 1, col ?? result.columns.length - 1];
-    mark();
-  }
-
-  const plain = (value) => (value === null ? '' : shown(value));
-  // Wie beim Einfügen in Tabellenprogramme üblich: Tabulator trennt, Sonderfälle in Anführungszeichen.
-  const field = (value) => (/[\t\r\n"]/.test(plain(value)) ? quote(plain(value)) : plain(value));
-
-  // Ohne Auswahl wird das ganze angezeigte Ergebnis kopiert.
-  function copy(headers) {
-    if (!result?.columns.length) return;
-    const a = area() ?? { top: 0, bottom: result.rows.length - 1, left: 0, right: result.columns.length - 1 };
-    const cut = (list) => list.slice(a.left, a.right + 1);
-    const rows = result.rows.slice(a.top, a.bottom + 1).map(cut);
-    const lines = headers ? [cut(result.columns), ...rows] : rows;
-    // Ein einzelnes Feld kommt unverändert in die Zwischenablage.
-    const single = lines.length === 1 && lines[0].length === 1;
-    const text = lines.map((line) => line.map(single ? plain : field).join('\t')).join('\n');
-    api.copyText(text).then(() => toast(tr('sqlite.copied', rows.length))).catch((e) => toast(tr(e.message)));
   }
 
   const scripts = () => ['insert', 'update', 'delete'].map((kind) => (
@@ -123,7 +80,7 @@ window.createSqliteView = (path, name, first) => {
   // Schreibt das Skript für die markierten Zeilen (ohne Markierung: alle) ins SQL-Feld, ohne es auszuführen.
   async function script(kind) {
     if (busy || !result?.rows.length) return;
-    const a = area() ?? { top: 0, bottom: result.rows.length - 1 };
+    const a = sel.area() ?? { top: 0, bottom: result.rows.length - 1 };
     const rows = result.rows.slice(a.top, a.bottom + 1);
     const { sql } = result;
     busy = true; go.disabled = csv.disabled = true; stop.disabled = false;
@@ -144,46 +101,11 @@ window.createSqliteView = (path, name, first) => {
     }
   }
 
-  let dragging = false;
-  grid.addEventListener('mousedown', (e) => {
-    const cell = e.target.closest('th, td');
-    if (!cell || e.button !== 0 || (api.platform === 'darwin' && e.ctrlKey)) return;
-    e.preventDefault(); // sonst markiert der Browser zusätzlich Text
-    grid.focus({ preventScroll: true });
-    dragging = true;
-    window.addEventListener('mouseup', () => { dragging = false; }, { once: true });
-    pick(cell, e.shiftKey);
-  });
-  grid.addEventListener('mouseover', (e) => {
-    const cell = e.target.closest('th, td');
-    if (dragging && cell) pick(cell, true);
-  });
-  grid.addEventListener('contextmenu', (e) => {
-    const cell = e.target.closest('th, td');
-    if (!cell || !result) return;
-    e.preventDefault();
-    if (!cell.classList.contains('picked')) pick(cell, false);
-    const run = (headers) => () => { copy(headers); grid.focus({ preventScroll: true }); };
-    openMenu(e.clientX, e.clientY, [
-      { label: tr('files.copy'), key: `${tr('key.ctrl')}+C`, disabled: !from, run: run(false) },
-      { label: tr('sqlite.copyHeaders'), run: run(true) },
-      '-',
-      ...scripts(),
-    ]);
-  });
-  grid.addEventListener('keydown', (e) => {
-    if (!(api.platform === 'darwin' ? e.metaKey : e.ctrlKey)) return;
-    const key = e.key.toLowerCase();
-    if (key === 'c' && from) { e.preventDefault(); copy(false); }
-    const corner = grid.querySelector('thead th');
-    if (key === 'a' && corner) { e.preventDefault(); pick(corner, false); }
-  });
-
   function show(answer, sql) {
     reset({ ...answer, sql });
     const head = h('tr', {}, h('th'), answer.columns.map((c) => h('th', { scope: 'col' }, c)));
     const body = answer.rows.map((row, i) => h('tr', {}, h('th', { scope: 'row' }, String(i + 1)),
-      row.map((value) => h('td', { class: value === null ? 'null' : typeof value === 'number' ? 'number' : '', title: typeof value === 'string' ? value : null }, shown(value)))));
+      row.map((value) => h('td', { class: value === null ? 'null' : typeof value === 'number' ? 'number' : '', title: typeof value === 'string' ? value : null }, window.cellText(value)))));
     grid.replaceChildren(...(answer.columns.length ? [h('table', {}, h('thead', {}, head), h('tbody', {}, body))] : []));
     grid.scrollTo(0, 0);
     const parts = [

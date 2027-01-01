@@ -315,8 +315,20 @@ async fn preview_sqlite_export(jobs: State<'_, Jobs>, id: String, path: String, 
 }
 /// Über job_cancel abbrechbar.
 #[tauri::command]
-async fn postgres_run(jobs: State<'_, Jobs>, id: String, target: postgres::Target, sql: String) -> Result<postgres::Outcome, String> {
-    job(jobs, id, move |cancel| postgres::run(&target, &sql, cancel)).await
+async fn postgres_run(jobs: State<'_, Jobs>, id: String, target: postgres::Target, sql: String, write: bool) -> Result<postgres::Outcome, String> {
+    job(jobs, id, move |cancel| postgres::run(&target, &sql, write, cancel)).await
+}
+/// Über job_cancel abbrechbar.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)] // jedes Argument ist ein eigenes Feld des Aufrufs aus der Oberfläche
+async fn postgres_script(jobs: State<'_, Jobs>, id: String, target: postgres::Target, sql: String, index: usize, kind: sqlite::Script, first: usize, rows: Vec<Vec<Option<String>>>) -> Result<String, String> {
+    job(jobs, id, move |cancel| postgres::script(&target, &sql, index, kind, first, &rows, cancel)).await
+}
+/// Speichert im Download-Ordner.
+#[tauri::command]
+async fn postgres_export(app: AppHandle, jobs: State<'_, Jobs>, id: String, target: postgres::Target, sql: String) -> Result<sqlite::Exported, String> {
+    let folder = app.path().download_dir().map_err(|e| msg("err.write_file", &[&e.to_string()]))?;
+    job(jobs, id, move |cancel| postgres::export_csv(&target, &sql, &folder, cancel)).await
 }
 /// Über job_cancel abbrechbar.
 #[tauri::command]
@@ -754,6 +766,8 @@ fn main() {
             preview_sqlite_export,
             postgres_run,
             postgres_structure,
+            postgres_script,
+            postgres_export,
             term_open,
             term_write,
             term_resize,
