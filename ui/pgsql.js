@@ -5,11 +5,13 @@
   const api = window.api;
   const MAX_FILE = 5 * 1024 * 1024;
   const TLS = ['disable', 'prefer', 'verify'];
+  const MAX_HISTORY = 20;
   let job = null;     // Kennung des laufenden Skripts
   let outcome = null; // das angezeigte Ergebnis samt SQL und Verbindung
   let message = null; // Meldung zu Skript oder Export, als Funktion wegen des Sprachwechsels
   let error = null;   // oder die angezeigte Meldung
   let tables = null;  // Struktur der verbundenen Datenbank
+  let history = [];   // geglückte Verbindungen, die neueste zuerst; value ist das gemerkte Passwort
   const opened = new Map(); // auf- oder zugeklappt, bleibt beim Neuladen erhalten
 
   const input = (key, props = {}) => h('input', { spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', 'data-i18n-aria': key, ...props });
@@ -18,11 +20,14 @@
     port: input('pg.port', { type: 'number', min: '1', max: '65535', required: true }),
     database: input('pg.database'),
     user: input('pg.user', { required: true }),
-    // Wird nie gespeichert.
+    // Wird nur mit „Passwort merken“ gespeichert, dann verschlüsselt (src/secrets.rs).
     password: input('pg.password', { type: 'password' }),
     tls: h('select', { 'data-i18n-aria': 'pg.tls' }, TLS.map((t) => h('option', { value: t, 'data-i18n': `pg.tls.${t}` }))),
   };
   const label = (name) => h('label', { class: `pg-${name}` }, h('span', { 'data-i18n': `pg.${name}` }), fields[name]);
+
+  const remember = h('input', { type: 'checkbox' });
+  const recent = iconBtn('history', 'pg.history', () => showHistory(), 'ib');
 
   const editor = window.createEditor();
   const picker = h('input', { type: 'file', accept: '.sql,.txt', hidden: true, onchange: () => load() });
@@ -35,7 +40,8 @@
   const results = h('div', { class: 'pg-results' });
   const code = h('div', { class: 'pg-editor' });
   const form = h('form', { class: 'pg-connection', onsubmit: (e) => { e.preventDefault(); connect(); } },
-    Object.keys(fields).map(label), h('div', { class: 'pg-actions' }, link, open, go, csv, stop, picker));
+    Object.keys(fields).map(label), h('label', { class: 'pg-remember' }, remember, h('span', { 'data-i18n': 'pg.remember' })),
+    h('div', { class: 'pg-actions' }, link, recent, open, go, csv, stop, picker));
   const tree = h('nav', { class: 'pg-tree', 'data-i18n-aria': 'pg.structure', hidden: true });
   const el = $('#view-pgsql');
   el.append(form, h('div', { class: 'pg-body' }, tree, h('div', { class: 'pg-main' }, code, note, results)));
@@ -52,13 +58,65 @@
     user: fields.user.value.trim(), password: fields.password.value, tls: fields.tls.value,
   });
   // Die angezeigte Struktur gehört zur bisherigen Verbindung.
-  form.addEventListener('input', (e) => { if (e.target !== picker) { tables = null; opened.clear(); drawTree(); } });
+  form.addEventListener('input', (e) => { if (e.target !== picker && e.target !== remember) { tables = null; opened.clear(); drawTree(); } });
   form.addEventListener('change', (e) => {
     if (e.target === picker) return;
-    const { password, ...rest } = target();
-    saved.postgres = rest;
-    save();
+    // Ohne Haken wird das gemerkte Passwort dieser Verbindung sofort vergessen.
+    if (e.target === remember && !remember.checked) {
+      const key = keyOf(target());
+      history = history.map((c) => { if (c.key !== key) return c; const { value, sealed, ...rest } = c; return rest; });
+    }
+    store();
   });
+
+  const keyOf = (c) => JSON.stringify([c.host, c.port, c.database, c.user]);
+  const hasPassword = (c) => Boolean(c.value || c.sealed);
+
+  function store() {
+    const { password, ...rest } = target();
+    saved.postgres = { ...rest, history };
+    save();
+  }
+
+  // Nach einer geglückten Verbindung.
+  function addToHistory({ password, ...rest }) {
+    const key = keyOf(rest);
+    const sealed = history.find((c) => c.key === key)?.sealed;
+    // sealed: gespeichert, aber gerade nicht entschlüsselbar; bleibt erhalten.
+    const secret = !remember.checked ? {} : password ? { value: password } : sealed ? { value: '', sealed } : {};
+    history = [{ ...rest, key, ...secret }, ...history.filter((c) => c.key !== key)].slice(0, MAX_HISTORY);
+    store();
+  }
+
+  function fill(c) {
+    for (const name of ['host', 'port', 'database', 'user', 'tls']) fields[name].value = c[name];
+    fields.password.value = c.value ?? '';
+    remember.checked = hasPassword(c);
+  }
+
+  // Mit gemerktem Passwort wird sofort verbunden, sonst wartet das Passwortfeld.
+  function start(c) {
+    fill(c);
+    tables = outcome = error = message = null;
+    opened.clear();
+    drawTree();
+    paint();
+    store();
+    if (c.value) connect();
+    else fields.password.focus();
+  }
+
+  function showHistory() {
+    const at = recent.getBoundingClientRect();
+    const current = keyOf(target());
+    const items = history.map((c) => ({
+      label: `${c.user}@${c.host}:${c.port}/${c.database || c.user}`, key: hasPassword(c) ? tr('pg.password') : null, run: () => start(c),
+    }));
+    const forget = () => { history = history.filter((c) => c.key !== current); remember.checked = false; store(); };
+    openMenu(at.left, at.bottom + 2, items.length
+      ? [...items, '-', { label: tr('pg.forget'), disabled: !history.some((c) => c.key === current), run: forget }]
+      : [{ label: tr('pg.noHistory'), disabled: true }]);
+  }
 
   async function load() {
     const file = picker.files[0];
@@ -99,7 +157,7 @@
     return iconBtn('play', 'pg.select', (e) => {
       e.preventDefault(); // nicht zugleich auf- oder zuklappen
       if (job) return;
-      setSql(`SELECT * FROM ${quote(t.schema)}.${quote(t.name)};`);
+      setSql(`SELECT * FROM ${quote(t.schema)}.${quote(t.name)} LIMIT 100;`);
       run();
     });
   }
@@ -150,7 +208,7 @@
     if (job || !form.reportValidity()) return;
     job = crypto.randomUUID();
     message = null;
-    link.disabled = go.disabled = csv.disabled = true; stop.disabled = false;
+    link.disabled = go.disabled = csv.disabled = recent.disabled = remember.disabled = true; stop.disabled = false;
     // Während des Auftrags bleibt die Verbindung, wie sie ist.
     for (const field of Object.values(fields)) field.disabled = true;
     status();
@@ -158,7 +216,7 @@
       await work();
     } finally {
       job = null;
-      link.disabled = go.disabled = csv.disabled = false; stop.disabled = true;
+      link.disabled = go.disabled = csv.disabled = recent.disabled = remember.disabled = false; stop.disabled = true;
       for (const field of Object.values(fields)) field.disabled = false;
       drawTree();
       if (repaint) paint(); else status();
@@ -180,6 +238,7 @@
       outcome = error = null;
       results.replaceChildren();
       await readStructure(to);
+      if (tables) addToHistory(to);
     });
   }
 
@@ -203,6 +262,7 @@
           answer = await api.postgres.run(job, to, sql, true);
         }
         outcome = { ...answer, sql, to };
+        addToHistory(to);
       } catch (e) {
         error = e.message;
       }
@@ -250,6 +310,10 @@
     fields.user.value = stored?.user ?? 'postgres';
     fields.tls.value = TLS.includes(stored?.tls) ? stored.tls : 'prefer';
     saved.postgres = stored ?? null;
+    history = stored?.history ?? [];
+    // Das gemerkte Passwort der zuletzt angegebenen Verbindung steht gleich im Feld.
+    const last = history.find((c) => c.key === keyOf(target()));
+    if (last) { fields.password.value = last.value ?? ''; remember.checked = hasPassword(last); }
   };
   document.addEventListener('lang', () => { drawTree(); paint(); });
   translate(el);

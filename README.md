@@ -244,9 +244,11 @@ unverschlüsselt, ebenso alles andere in der Datei.
 
 Der Menüpunkt **PostgreSQL** in der Titelleiste führt SQL-Skripte auf einem PostgreSQL-Server aus.
 
-- Verbindung angeben (Server, Port, Datenbank, Benutzer, Passwort); ohne Datenbank gilt der Benutzername. Das Passwort wird nicht gespeichert, die übrigen Angaben schon.
+- Verbindung angeben (Server, Port, Datenbank, Benutzer, Passwort); ohne Datenbank gilt der Benutzername. Die Angaben außer dem Passwort werden gespeichert.
+- Jede geglückte Verbindung (Verbinden oder ausgeführtes Skript) kommt in den Verlauf (höchstens 20). Der Uhr-Knopf zeigt ihn: Ein Eintrag mit gemerktem Passwort verbindet sofort, sonst werden die Felder ausgefüllt und das Passwort ist einzugeben. Dort lässt sich die aktuelle Verbindung auch entfernen.
+- **Passwort merken** (anfangs aus) speichert das Passwort mit der nächsten geglückten Verbindung, verschlüsselt mit einem Schlüssel im System-Schlüsselbund; das Master-Passwort schützt es nicht. Ohne Haken wird es sofort vergessen.
 - **Verbinden** (oder Enter in einem Verbindungsfeld) zeigt links die Struktur: Schemas, Tabellen und Views mit Spalten, Typ, Primärschlüssel (PK) und NOT NULL. Systemschemas und einzelne Partitionen fehlen. Nach jedem Skript wird die Struktur neu gelesen; jedes Lesen und Ausführen nutzt eine eigene Verbindung.
-- Das Play-Symbol neben einer Tabelle oder View im Baum schreibt ein `SELECT *` in den Editor und führt es aus.
+- Das Play-Symbol neben einer Tabelle oder View im Baum schreibt ein `SELECT * … LIMIT 100` in den Editor und führt es aus; für mehr Zeilen das `LIMIT` ändern oder entfernen.
 - Skript eingeben oder eine `.sql`-Datei laden (UTF-8, höchstens 5 MB), dann ausführen (auch Strg/Cmd+Enter). Das Ausführen lässt sich abbrechen.
 - Jede Anweisung hat ihr eigenes Ergebnis; angezeigt werden höchstens 1000 Zeilen je Ergebnis und 100 Ergebnisse.
 - Gelesen wird ohne Rückfrage, in einer Nur-Lesen-Transaktion. Würde das Skript etwas ändern, fragt die App vorher nach. Ohne Rückfrage laufen nur Anweisungen, die mit `SELECT`, `WITH`, `VALUES`, `TABLE`, `SHOW`, `EXPLAIN`, `SET` oder `RESET` beginnen; auch bei `BEGIN` … `COMMIT` wird also gefragt. Funktionen mit Wirkung außerhalb der Daten (etwa `pg_terminate_backend`) erkennt die Prüfung nicht.
@@ -374,7 +376,7 @@ Das ältere Format `.ppt` wird nicht unterstützt. Höchstens 500 Folien und zus
 aufhebbar), je Folie 32 MB; Bilder werden bis zusammen 30 MB angezeigt.
 
 SQLite-Datenbanken: Die Auswahlliste zeigt Tabellen und Sichten; die Wahl einer Tabelle zeigt ihre Spalten und
-Inhalte. Im Feld darunter lässt sich beliebiges SQL eingeben und mit dem Knopf oder Strg/Cmd+Enter ausführen, auch
+die ersten 100 Zeilen (`LIMIT 100` im SQL-Feld, änderbar). Im Feld darunter lässt sich beliebiges SQL eingeben und mit dem Knopf oder Strg/Cmd+Enter ausführen, auch
 mehrere Anweisungen mit `;` getrennt; gezeigt wird das Ergebnis der letzten, die Spalten liefert. Gelesen wird ohne
 Rückfrage. Würde eine Anweisung die Datenbank ändern, fragt die Vorschau vorher nach. Änderungen wirken sofort und
 lassen sich nicht rückgängig machen; ohne `BEGIN` … `COMMIT` bleiben bei einem Fehler die früheren Anweisungen

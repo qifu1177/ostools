@@ -55,7 +55,7 @@ window.createSqliteView = (path, name, first) => {
   function choose() {
     describe();
     if (!chosen() || busy) return;
-    input.value = `SELECT * FROM ${quote(picker.value)};`;
+    input.value = `SELECT * FROM ${quote(picker.value)} LIMIT 100;`;
     run();
   }
 

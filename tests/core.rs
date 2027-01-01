@@ -1625,6 +1625,39 @@ fn passwoerter_stehen_verschluesselt_in_der_datei() {
     assert_eq!(new["passwords"]["items"][0]["value"], "");
 }
 
+#[test]
+fn verbindungsverlauf_verschluesselt_die_passwoerter() {
+    let key = || Some([7u8; 32]);
+    // Auch was wie ein Verweis auf eine Variable aussieht, ist hier ein Passwort.
+    let plain = serde_json::json!({"postgres":{"host":"db","history":[
+        {"key":"a","host":"db","value":"{{geheim}}"},
+        {"key":"b","host":"db","value":"token"},
+        {"key":"c","host":"db"}]}});
+    let mut stored = plain.clone();
+    assert!(secrets::seal(&mut stored, &serde_json::Value::Null, key));
+    for i in 0..2 {
+        let value = stored["postgres"]["history"][i]["value"].as_str().unwrap();
+        assert!(value.starts_with("enc:v1:"), "{value}");
+    }
+    assert!(stored["postgres"]["history"][2].get("value").is_none());
+
+    let mut loaded = stored.clone();
+    secrets::open(&mut loaded, key);
+    assert_eq!(loaded, plain);
+
+    // Ohne Schlüssel bleibt Gespeichertes erhalten, auch in geänderter Reihenfolge
+    let mut locked = stored.clone();
+    secrets::open(&mut locked, || None);
+    locked["postgres"]["history"].as_array_mut().unwrap().swap(0, 1);
+    assert!(secrets::seal(&mut locked, &stored, || None));
+    assert_eq!(locked["postgres"]["history"][0], stored["postgres"]["history"][1]);
+
+    // Ohne Schlüssel kommt kein neuer Klartext in die Datei, ein gespeicherter Wert bleibt
+    let mut new = plain.clone();
+    assert!(!secrets::seal(&mut new, &stored, || None));
+    assert_eq!(new, stored);
+}
+
 fn zustand(dir: &std::path::Path) -> String {
     fs::read_to_string(dir.join("zustand.json")).unwrap()
 }

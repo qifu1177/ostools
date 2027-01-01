@@ -1,4 +1,4 @@
-//! Passwörter, Werte der API-Variablen sowie geheimer Header, Parameter und Formularfelder stehen verschlüsselt in zustand.json; der Schlüssel liegt im System-Schlüsselbund.
+//! Passwörter (auch gemerkte zu Datenbankverbindungen), Werte der API-Variablen sowie geheimer Header, Parameter und Formularfelder stehen verschlüsselt in zustand.json; der Schlüssel liegt im System-Schlüsselbund.
 //! Mit Master-Passwort liegen die Einträge der Passwortverwaltung stattdessen in einem eigenen Tresor.
 use aes_gcm::aead::{Aead, AeadCore, KeyInit, OsRng};
 use aes_gcm::{Aes256Gcm, Nonce};
@@ -47,12 +47,16 @@ const PLACES: [(&str, &str); 4] = [("envs", "vars"), ("items", "headers"), ("ite
 /// Einträge der Passwortverwaltung: `value` ist immer geheim, `key` die ID des Eintrags.
 const PASSWORDS: (&str, &str) = ("passwords", "items");
 
+/// Verlauf der PostgreSQL-Verbindungen: `value` ist das gemerkte Passwort, `key` die Verbindung.
+const CONNECTIONS: (&str, &str) = ("postgres", "history");
+
 /// Ruft `f` für jedes Passwort, jede Variable und jeden geheimen Header, Parameter oder jedes geheime Formularfeld auf, mit Liste, ID des Besitzers und Zeilennummer.
 fn each_secret(state: &mut Value, mut f: impl FnMut((&str, &str), &Value, usize, &mut Map<String, Value>)) {
-    if let Some(rows) = state.pointer_mut("/passwords/items").and_then(Value::as_array_mut) {
+    for list in [PASSWORDS, CONNECTIONS] {
+        let Some(rows) = state.pointer_mut(&format!("/{}/{}", list.0, list.1)).and_then(Value::as_array_mut) else { continue };
         for (i, row) in rows.iter_mut().enumerate() {
             if let Some(row) = row.as_object_mut() {
-                f(PASSWORDS, &Value::Null, i, row);
+                f(list, &Value::Null, i, row);
             }
         }
     }
@@ -88,8 +92,8 @@ fn only_references(value: &str) -> bool {
 
 /// Bisher gespeicherter Wert der Zeile, bevorzugt an derselben Stelle.
 fn previous(old: &Value, place: (&str, &str), owner: &Value, i: usize, name: Option<&Value>) -> Value {
-    let rows = if place == PASSWORDS {
-        old.pointer("/passwords/items").and_then(Value::as_array)
+    let rows = if place == PASSWORDS || place == CONNECTIONS {
+        old.pointer(&format!("/{}/{}", place.0, place.1)).and_then(Value::as_array)
     } else {
         let owners = old.pointer(&format!("/api/{}", place.0)).and_then(Value::as_array);
         owners.into_iter().flatten().find(|o| &o["id"] == owner).and_then(|o| o[place.1].as_array())
@@ -110,7 +114,7 @@ pub fn seal(state: &mut Value, old: &Value, key: impl Fn() -> Option<Key>) -> bo
         let value = row.get("value").and_then(Value::as_str).unwrap_or_default();
         let stored = if value.is_empty() {
             sealed
-        } else if place != PASSWORDS && place.1 != "vars" && only_references(value) {
+        } else if place != PASSWORDS && place != CONNECTIONS && place.1 != "vars" && only_references(value) {
             None
         } else {
             Some(key().and_then(|k| encrypt(&k, value)).map(Value::from).unwrap_or_else(|| {
