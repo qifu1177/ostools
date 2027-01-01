@@ -12,6 +12,7 @@ pub mod pptx_chart;
 pub mod pptx_style;
 pub mod preview;
 pub mod secrets;
+pub mod sqlite;
 pub mod term;
 pub mod xlsx;
 pub mod xlsx_edit;

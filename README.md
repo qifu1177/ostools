@@ -226,7 +226,7 @@ Ein kopiertes Passwort bleibt in der Zwischenablage, bis etwas anderes kopiert w
 ## Vorschau
 
 F3 oder der Knopf „Vorschau“ in der Mitte zeigt die im aktiven Fenster ausgewählte Datei anstelle des anderen Fensters:
-Bild, Video, PDF, Word (.docx), Excel (.xlsx, .xlsm), PowerPoint (.pptx, .pptm, .ppsx), Markdown, HTML oder Text. Ist im aktiven Fenster ein Terminal- oder Git-Tab offen, ersetzt die Vorschau
+Bild, Video, PDF, Word (.docx), Excel (.xlsx, .xlsm), PowerPoint (.pptx, .pptm, .ppsx), SQLite-Datenbanken (.db, .sqlite, .sqlite3, .db3), Markdown, HTML oder Text. Ist im aktiven Fenster ein Terminal- oder Git-Tab offen, ersetzt die Vorschau
 dieses Fenster und zeigt die Auswahl des anderen. Der Vorschau-Knopf in der Aktionsleiste eines Fensters erscheint,
 sobald dort genau eine Datei ausgewählt ist, und zeigt sie immer anstelle des linken Fensters.
 Ist eine Datei für die Vorschau zu groß (Text, Markdown, HTML über 20 MB, Word, Excel und PowerPoint über den unten genannten Grenzen,
@@ -301,6 +301,15 @@ Feldern (Foliennummer, Datum) oder Formeln sind gesperrt. Die Lupe sucht in alle
 Das ältere Format `.ppt` wird nicht unterstützt. Höchstens 500 Folien und zusammen 64 MB XML (beides nach Rückfrage
 aufhebbar), je Folie 32 MB; Bilder werden bis zusammen 30 MB angezeigt.
 
+SQLite-Datenbanken: Die Auswahlliste zeigt Tabellen und Sichten; die Wahl einer Tabelle zeigt ihre Spalten und
+Inhalte. Im Feld darunter lässt sich beliebiges SQL eingeben und mit dem Knopf oder Strg/Cmd+Enter ausführen, auch
+mehrere Anweisungen mit `;` getrennt; gezeigt wird das Ergebnis der letzten, die Spalten liefert. Gelesen wird ohne
+Rückfrage. Würde eine Anweisung die Datenbank ändern, fragt die Vorschau vorher nach. Änderungen wirken sofort und
+lassen sich nicht rückgängig machen; ohne `BEGIN` … `COMMIT` bleiben bei einem Fehler die früheren Anweisungen
+wirksam. Laufende Abfragen lassen sich abbrechen. Angezeigt werden höchstens 1000 Zeilen, 50 000 Felder bzw. rund
+5 MB Text, je Feld bis 10 000 Zeichen; Binärdaten erscheinen nur mit ihrer Größe. Verschlüsselte Datenbanken werden
+nicht unterstützt.
+
 HTML wird als Seite gezeigt, „Bearbeiten“ wechselt zum Quelltext. JavaScript läuft, auch aus dem Internet geladenes;
 die Seite kommt dabei weder an die App noch kann sie den Inhalt von Dateien per `fetch` lesen. Deshalb stehen
 `localStorage`, Cookies, `fetch` auf Nachbardateien und ES-Module (`type="module"`) nicht zur Verfügung. Formulare werden
@@ -327,6 +336,7 @@ die Ansicht, nicht Esc.
 - `src/archive.rs`: Ordner als Zip packen und entpacken
 - `ui/passwords.js`: Passwortverwaltung (Verschlüsselung in `src/secrets.rs`)
 - `src/preview.rs`: Text und Bilder lesen und speichern, Markdown in HTML wandeln (Bildeditor: `ui/imageedit.js`)
+- `src/sqlite.rs`: SQLite-Datenbanken lesen und SQL ausführen (Oberfläche: `ui/sqliteview.js`)
 - `src/docx.rs`: Word-Dateien für die Vorschau in HTML wandeln
 - `src/docx_edit.rs`: Word-Dateien bearbeiten und speichern (Editor: `ui/docxedit.js`)
 - `src/xlsx.rs`: Excel-Dateien für die Vorschau lesen (Oberfläche: `ui/xlsxedit.js`)
@@ -338,7 +348,7 @@ die Ansicht, nicht Esc.
 - `src/browser.rs`: Adresszeile und erlaubte Adressen des Web-Browsers (Oberfläche: `ui/browser.js`)
 - `src/term.rs`: Shell im Pseudoterminal (Oberfläche: `ui/terminal.js`)
 - `src/git.rs`: Git-Befehle aufrufen und auswerten (Oberfläche: `ui/git.js`)
-- `tests/core.rs`: Tests für `net`, `files`, `archive`, `preview`, `docx`, `xlsx`, `pptx`, `term`, `git` und `api`
+- `tests/core.rs`: Tests für `net`, `files`, `archive`, `preview`, `docx`, `xlsx`, `pptx`, `sqlite`, `term`, `git` und `api`
 - `ui/editor.js`: Texteditor der Vorschau auf CodeMirror (`ui/codemirror.js`, fertig gebündelt), Suche in `ui/find.js`
 - `ui/i18n.js`: alle Texte in drei Sprachen. Das Backend schickt nur Schlüssel (`msg()` in `src/lib.rs`).
 - `ui/`: Oberfläche. `bridge.js` stellt `window.api` bereit, `dnd.js` übernimmt Ziehen und Ablegen.

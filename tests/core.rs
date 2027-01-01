@@ -8,6 +8,7 @@ use harbormaster::net::{self, EndRequest, ScanRequest};
 use harbormaster::git::{self, Action, ResetMode, Target};
 use harbormaster::preview;
 use harbormaster::secrets;
+use harbormaster::sqlite;
 use harbormaster::term;
 use std::fs;
 use std::io::{BufRead, BufReader};
@@ -2413,4 +2414,81 @@ fn pptx_liefert_diagramme_und_smartart() {
     assert_eq!(absaetze(&shapes[1])[0].text, "Schritt");
     assert!(matches!(&shapes[1].shape, pptx::Shape::Text { inset, .. } if inset[0] == 5.0));
     assert!(matches!(shapes[2].shape, pptx::Shape::Missing));
+}
+
+// ---------- SQLite ----------
+
+fn sql(db: &str, text: &str, write: bool) -> Result<sqlite::Answer, String> {
+    sqlite::query(db, text, write, &AtomicBool::new(false))
+}
+
+/// Leere Datei als neue Datenbank mit einer Tabelle und einer Sicht.
+fn database(tmp: &Tmp) -> String {
+    let db = tmp.s("a/daten.db");
+    fs::write(&db, "").unwrap();
+    sql(&db, "CREATE TABLE person (id INTEGER PRIMARY KEY, name TEXT); INSERT INTO person (name) VALUES ('Ada'), (NULL); CREATE VIEW namen AS SELECT name FROM person;", true).unwrap();
+    db
+}
+
+#[test]
+fn sqlite_struktur_und_abfrage() {
+    let tmp = Tmp::new();
+    let db = database(&tmp);
+    let tables = sqlite::schema(&db).unwrap();
+    assert_eq!(tables.iter().map(|t| (t.name.as_str(), t.view)).collect::<Vec<_>>(), [("person", false), ("namen", true)]);
+    assert!(tables[0].columns[0].key);
+    assert_eq!(tables[0].columns[1].kind, "TEXT");
+    let r = sql(&db, "SELECT 1; SELECT id, name, x'0102', 9223372036854775807 FROM person ORDER BY id; -- Ende", false).unwrap();
+    assert_eq!(r.columns[..2], ["id", "name"]);
+    assert_eq!(serde_json::to_string(&r.rows[0]).unwrap(), r#"[1,"Ada",{"blob":2},"9223372036854775807"]"#);
+    assert!(r.rows[1][1].is_null());
+    assert!(!r.wrote && !r.truncated);
+}
+
+#[test]
+fn sqlite_aendert_nur_mit_erlaubnis() {
+    let tmp = Tmp::new();
+    let db = database(&tmp);
+    let copy = tmp.s("b/kopie.db");
+    for text in ["DELETE FROM person".to_owned(), "SELECT 1; DROP TABLE person".to_owned(), format!("VACUUM INTO '{copy}'")] {
+        assert_eq!(sql(&db, &text, false).unwrap_err(), "err.sqlite_readonly", "{text}");
+    }
+    assert!(!tmp.p("b/kopie.db").exists());
+    let r = sql(&db, "UPDATE person SET name = 'x'", true).unwrap();
+    assert_eq!((r.changes, r.wrote), (2, true));
+    assert_eq!(sql(&db, "BEGIN; DELETE FROM person", true).unwrap_err(), "err.sqlite_open_transaction");
+    assert_eq!(sql(&db, "SELECT * FROM person", false).unwrap().rows.len(), 2);
+}
+
+#[test]
+fn sqlite_grenzen_und_fehler() {
+    let tmp = Tmp::new();
+    let db = database(&tmp);
+    let endless = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT i FROM n";
+    let r = sql(&db, endless, false).unwrap();
+    assert_eq!((r.rows.len(), r.truncated), (sqlite::MAX_ROWS, true));
+    // Abbruch während einer laufenden Anweisung.
+    let cancel = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            cancel.store(true, Ordering::Relaxed);
+        });
+        let got = sqlite::query(&db, &format!("SELECT count(*) FROM ({endless})"), false, &cancel);
+        assert_eq!(got.unwrap_err(), "err.sqlite_cancelled");
+    });
+    assert!(sql(&db, "SELEKT", false).unwrap_err().starts_with("err.sqlite\u{1f}"));
+    fs::write(tmp.p("a/text.db"), "kein SQLite, nur Text").unwrap();
+    assert_eq!(sqlite::schema(&tmp.s("a/text.db")).unwrap_err(), "err.not_sqlite");
+    assert!(sqlite::schema(&tmp.s("a/fehlt.db")).is_err());
+    assert!(!tmp.p("a/fehlt.db").exists());
+}
+
+#[test]
+fn sqlite_liest_wal_datenbank() {
+    let tmp = Tmp::new();
+    let db = database(&tmp);
+    sql(&db, "PRAGMA journal_mode=WAL", true).unwrap();
+    assert_eq!(sqlite::schema(&db).unwrap().len(), 2);
+    assert_eq!(sql(&db, "SELECT * FROM person", false).unwrap().rows.len(), 2);
 }

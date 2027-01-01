@@ -1,5 +1,5 @@
 'use strict';
-// Vorschau anstelle eines der beiden Fenster: Bild, Video, PDF, Word, Excel, PowerPoint, Markdown, HTML und Text (PNG, JPEG, Word, Excel, PowerPoint, Markdown, HTML und Text bearbeitbar).
+// Vorschau anstelle eines der beiden Fenster: Bild, Video, PDF, Word, Excel, PowerPoint, SQLite, Markdown, HTML und Text (PNG, JPEG, Word, Excel, PowerPoint, Markdown, HTML und Text bearbeitbar).
 (() => {
   const api = window.api;
   const KINDS = {
@@ -9,6 +9,7 @@
     docx: ['docx'],
     xlsx: ['xlsx', 'xlsm'],
     pptx: ['pptx', 'pptm', 'ppsx'],
+    sqlite: ['db', 'sqlite', 'sqlite3', 'db3'],
     markdown: ['md', 'markdown', 'mdown', 'mkd'],
     html: ['html', 'htm'],
   };
@@ -32,6 +33,7 @@
   let doc = null;       // { text, crlf, mtime } bei Text und Markdown, { mtime } beim Bearbeiten eines Bilds
   let picture = null;   // Bildeditor
   let office = null;    // Word-, Excel- oder PowerPoint-Editor; store(path) liefert das Speichern des jetzigen Stands
+  let database = null;  // SQLite-Ansicht
   let sheet = 0;        // gezeigtes Blatt einer Excel-Datei
   let sheetPage = 0;    // gezeigte Zeilenseite darin
   let sheetColPage = 0; // und Spaltenseite
@@ -178,6 +180,16 @@
     status();
   }
 
+  async function showDatabase(mine) {
+    const tables = await api.preview.sqliteSchema(file.path);
+    if (mine !== token) return;
+    database = createSqliteView(file.path, file.name, tables);
+    ui.body.replaceChildren(database.el);
+    find.refresh();
+  }
+
+  function closeDatabase() { database?.close(); database = null; }
+
   function media(kind, src) {
     const failed = () => message('preview.mediaFailed');
     if (kind === 'image') return h('img', { src, alt: file.name, onerror: failed });
@@ -188,6 +200,7 @@
   async function load(next) {
     const mine = ++token;
     file = next; doc = null; picture = null; office = null;
+    closeDatabase();
     // Die Zustimmung verfällt, sobald eine andere Datei gezeigt wird.
     if (next?.path !== agreed) agreed = null;
     status();
@@ -209,6 +222,8 @@
         if (html) show(html); else message('preview.empty');
       } else if (kind === 'xlsx') {
         await showSheets(mine);
+      } else if (kind === 'sqlite') {
+        await showDatabase(mine);
       } else if (kind === 'pptx') {
         await showSlides(mine);
       } else if (editing && imageType(next.name)) {
@@ -241,6 +256,8 @@
     latest = next;
     if (dirty() || saving || picture?.busy()) { status(); return; }
     if (next?.path === file?.path && next?.mtime === file?.mtime && next?.size === file?.size) return;
+    // Eigene Änderungen ändern die Datei: SQL und Ergebnis bleiben stehen, nur die Tabellen werden neu gelesen.
+    if (database && next?.path === file.path) { file = next; database.refresh(); return; }
     if (next?.path !== file?.path) { editing = false; sheet = 0; sheetPage = 0; sheetColPage = 0; }
     load(next);
   }
@@ -331,10 +348,11 @@
       if (!(await leave())) return false;
       setFull(false); find.close();
       isOpen = false; el.hidden = true; token++; file = null; doc = null; picture = null; office = null; latest = null; agreed = null;
+      closeDatabase();
       ui.body.replaceChildren();
       return true;
     },
-    focus() { (ui.body.querySelector('.cm-content, .markdown, .docx-p[contenteditable], td[contenteditable], .pptx-p[contenteditable], .xlsx-grid, .pptx, canvas, video, iframe, .anyway') ?? ui.save).focus(); },
+    focus() { (ui.body.querySelector('.cm-content, .markdown, .docx-p[contenteditable], td[contenteditable], .pptx-p[contenteditable], .xlsx-grid, .pptx, .sqlite select, canvas, video, iframe, .anyway') ?? ui.save).focus(); },
   };
 
   // Läuft vor dem Tastaturkürzel-Handler in files.js (Skriptreihenfolge).

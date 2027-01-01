@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use harbormaster::{api, archive, browser, docx, docx_edit, files, forced, git, msg, net, pptx, preview, secrets, term, xlsx, xlsx_edit};
+use harbormaster::{api, archive, browser, docx, docx_edit, files, forced, git, msg, net, pptx, preview, secrets, sqlite, term, xlsx, xlsx_edit};
 use notify::{RecursiveMode, Watcher};
 use serde::Serialize;
 use serde_json::Value;
@@ -293,6 +293,15 @@ async fn preview_pptx_open(path: String, force: bool) -> Result<pptx::Opened, St
 #[tauri::command]
 async fn preview_pptx_save(path: String, changes: Vec<pptx::Change>, expected: f64, force: bool) -> Result<preview::Saved, String> {
     blocking(move || forced(force, || pptx::save(&path, &changes, expected))).await
+}
+#[tauri::command]
+async fn preview_sqlite_schema(path: String) -> Result<Vec<sqlite::Table>, String> {
+    blocking(move || sqlite::schema(&path)).await
+}
+/// Über job_cancel abbrechbar.
+#[tauri::command]
+async fn preview_sqlite_query(jobs: State<'_, Jobs>, id: String, path: String, sql: String, write: bool) -> Result<sqlite::Answer, String> {
+    job(jobs, id, move |cancel| sqlite::query(&path, &sql, write, cancel)).await
 }
 #[tauri::command]
 async fn preview_markdown(text: String) -> Result<String, String> {
@@ -719,6 +728,8 @@ fn main() {
             preview_xlsx_save,
             preview_pptx_open,
             preview_pptx_save,
+            preview_sqlite_schema,
+            preview_sqlite_query,
             term_open,
             term_write,
             term_resize,
