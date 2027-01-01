@@ -504,6 +504,7 @@ dialog p { white-space: pre-wrap; }
 .pptx-p.locked { outline: 1px dotted #7a8a99; }
 .pptx-image { overflow: hidden; }
 .pptx-image img { position: absolute; max-width: none; }
+.pptx-chart svg { display: block; width: 100%; height: 100%; }
 .pptx-line { overflow: visible; min-width: 1px; min-height: 1px; }
 .pptx-missing { display: flex; align-items: center; justify-content: center; border: 1px dashed #7a8a99; color: #556; font-size: 2cqw; }
 .pptx table { table-layout: fixed; border-collapse: collapse; }

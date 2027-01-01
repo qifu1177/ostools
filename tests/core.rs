@@ -2362,3 +2362,55 @@ fn pptx_erbt_lage_und_format() {
     assert_eq!((frame.x, frame.y, frame.w, frame.h), (120.0, 120.0, 100.0, 100.0));
     assert!(matches!(&shapes[2].shape, pptx::Shape::Text { fill: Some(f), .. } if f == "#800000"));
 }
+
+/// Diagramme kommen aus den gespeicherten Werten, SmartArt aus der mitgespeicherten Zeichnung.
+#[test]
+fn pptx_liefert_diagramme_und_smartart() {
+    let t = Tmp::new();
+    let ns = r#"xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" xmlns:dsp="http://schemas.microsoft.com/office/drawing/2008/diagram""#;
+    let rels = |list: &[(&str, &str, &str)]| {
+        let inner: String = list.iter().map(|(id, kind, target)| format!(r#"<Relationship Id="{id}" Type="x/{kind}" Target="{target}"/>"#)).collect();
+        format!("<Relationships>{inner}</Relationships>")
+    };
+    let frame = |inner: &str| format!(r#"<p:graphicFrame><p:xfrm><a:off x="100" y="200"/><a:ext cx="300" cy="400"/></p:xfrm><a:graphic><a:graphicData>{inner}</a:graphicData></a:graphic></p:graphicFrame>"#);
+    // Ein Diagramm, eine SmartArt-Grafik und ein Verweis ins Leere.
+    let tree = [r#"<c:chart r:id="rId1"/>"#, r#"<dgm:relIds r:dm="rId2"/>"#, r#"<c:chart r:id="rId9"/>"#].map(frame).concat();
+    let slide = format!(r#"<p:sld {ns}><p:cSld><p:spTree>{tree}</p:spTree></p:cSld></p:sld>"#);
+    let points = |values: &[&str]| values.iter().enumerate().map(|(i, v)| format!(r#"<c:pt idx="{i}"><c:v>{v}</c:v></c:pt>"#)).collect::<String>();
+    let chart = format!(
+        r#"<c:chartSpace {ns}><c:chart><c:title><c:tx><c:rich><a:p><a:r><a:t>Umsatz</a:t></a:r></a:p></c:rich></c:tx></c:title><c:plotArea><c:barChart><c:barDir val="bar"/><c:grouping val="stacked"/><c:ser><c:tx><c:v>Nord</c:v></c:tx><c:spPr><a:solidFill><a:srgbClr val="112233"/></a:solidFill></c:spPr><c:cat><c:strRef><c:strCache>{}</c:strCache></c:strRef></c:cat><c:val><c:numRef><c:numCache>{}</c:numCache></c:numRef></c:val></c:ser></c:barChart></c:plotArea><c:legend/></c:chart></c:chartSpace>"#,
+        points(&["Q1", "Q2"]),
+        points(&["1.5", "x"]),
+    );
+    let data = format!(r#"<dgm:dataModel {ns}><dgm:extLst><a:ext><dsp:dataModelExt relId="rId3"/></a:ext></dgm:extLst></dgm:dataModel>"#);
+    let drawing = format!(r#"<dsp:drawing {ns}><dsp:spTree><dsp:sp><dsp:spPr><a:xfrm><a:off x="10" y="20"/><a:ext cx="100" cy="50"/></a:xfrm></dsp:spPr><dsp:txBody><a:bodyPr lIns="0"/><a:p><a:r><a:t>Schritt</a:t></a:r></a:p></dsp:txBody><dsp:txXfrm><a:off x="15" y="20"/><a:ext cx="90" cy="50"/></dsp:txXfrm></dsp:sp></dsp:spTree></dsp:drawing>"#);
+    let presentation = format!(r#"<p:presentation {ns}><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst></p:presentation>"#);
+    docx_datei(
+        &t.p("a/d.pptx"),
+        &[
+            ("ppt/presentation.xml", presentation.as_bytes()),
+            ("ppt/_rels/presentation.xml.rels", rels(&[("rId1", "slide", "slides/slide1.xml")]).as_bytes()),
+            ("ppt/slides/slide1.xml", slide.as_bytes()),
+            ("ppt/slides/_rels/slide1.xml.rels", rels(&[("rId1", "chart", "../charts/chart1.xml"), ("rId2", "diagramData", "../diagrams/data1.xml"), ("rId3", "diagramDrawing", "../diagrams/drawing1.xml"), ("rId9", "chart", "../charts/fehlt.xml")]).as_bytes()),
+            ("ppt/charts/chart1.xml", chart.as_bytes()),
+            ("ppt/diagrams/data1.xml", data.as_bytes()),
+            ("ppt/diagrams/drawing1.xml", drawing.as_bytes()),
+        ],
+    );
+    let opened = pptx::open(&t.s("a/d.pptx")).unwrap();
+    let shapes = &opened.slides[0].shapes;
+    assert_eq!(shapes.len(), 3);
+    let pptx::Shape::Chart(chart) = &shapes[0].shape else { panic!("{:?}", shapes[0]) };
+    assert_eq!((chart.title.as_deref(), chart.legend, chart.horizontal, chart.grouping.as_str()), (Some("Umsatz"), true, true, "stacked"));
+    assert_eq!(chart.categories, ["Q1", "Q2"]);
+    let series = &chart.series[0];
+    assert_eq!((series.kind, series.name.as_str(), series.color.as_str()), ("bar", "Nord", "#112233"));
+    assert_eq!(series.values, [Some(1.5), None]);
+    // Die Form der Zeichnung liegt im Rahmen der Grafik und ist nicht änderbar.
+    let frame = shapes[1].frame.unwrap();
+    assert!(shapes[1].fixed);
+    assert_eq!((frame.x, frame.y, frame.w, frame.h), (110.0, 220.0, 100.0, 50.0));
+    assert_eq!(absaetze(&shapes[1])[0].text, "Schritt");
+    assert!(matches!(&shapes[1].shape, pptx::Shape::Text { inset, .. } if inset[0] == 5.0));
+    assert!(matches!(shapes[2].shape, pptx::Shape::Missing));
+}

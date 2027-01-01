@@ -1,6 +1,7 @@
 //! PowerPoint-Dateien (.pptx, .pptm, .ppsx): je Folie Formen mit Lage und Format für die Vorschau. Beim Speichern wird
 //! nur der Text geänderter Absätze neu geschrieben; Layout, Formate, Animationen und alles übrige bleiben erhalten.
 use crate::docx::{self, attr, child, escape, is};
+use crate::pptx_chart::{self, Chart};
 use crate::pptx_style::{self as style, num, path as dig, Font, Frame, Paint, Theme, Transform, N};
 use crate::{limit, msg, preview, xlsx_edit};
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -70,7 +71,8 @@ pub enum Shape {
     /// `crop`: links, oben, rechts, unten abgeschnittener Anteil.
     Image { image: usize, crop: [f64; 4] },
     Connector { line: Line },
-    /// Diagramm, SmartArt oder ein Bildformat, das der Webview nicht kennt.
+    Chart(Chart),
+    /// Nicht darstellbare Diagrammart oder Grafik, etwa ein Bildformat, das der Webview nicht kennt.
     Missing,
 }
 
@@ -247,6 +249,8 @@ struct Walker<'a, 'f> {
     defaults: Option<N<'a>>,
     /// Layout und Master: deren Platzhalter bleiben weg, alles übrige ist fest.
     fixed: bool,
+    /// Diagramm- und SmartArt-Teile, auf die die Folie verweist.
+    extras: Option<&'f HashMap<String, Rc<Part>>>,
 }
 
 /// Woher ein Textrahmen seine Formate erbt, das Wichtigste zuerst.
@@ -261,7 +265,7 @@ struct Inherit<'a> {
 
 impl<'a, 'f> Walker<'a, 'f> {
     fn new(theme: &'f Theme, rels: &'f HashMap<String, String>, image: &'f mut dyn FnMut(&str) -> Option<usize>) -> Self {
-        Walker { paras: Vec::new(), theme, rels, image, layout: None, master: None, styles: None, defaults: None, fixed: false }
+        Walker { paras: Vec::new(), theme, rels, image, layout: None, master: None, styles: None, defaults: None, fixed: false, extras: None }
     }
 
     fn picture(&mut self, blip: N) -> Option<usize> {
@@ -293,8 +297,13 @@ impl<'a, 'f> Walker<'a, 'f> {
                 }),
                 "graphicFrame" => {
                     let frame = child(node, "xfrm").and_then(|x| at.frame(x));
-                    let table = node.descendants().find(|n| is(*n, "tbl"));
-                    Some((frame, table.map_or(Shape::Missing, |t| self.table(t))))
+                    if let Some(table) = node.descendants().find(|n| is(*n, "tbl")) {
+                        Some((frame, self.table(table)))
+                    } else if self.diagram(node, at, out) {
+                        None
+                    } else {
+                        Some((frame, self.chart(node).map_or(Shape::Missing, Shape::Chart)))
+                    }
                 }
                 "pic" => Some(self.pic(node, at)),
                 "grpSp" => {
@@ -315,6 +324,36 @@ impl<'a, 'f> Walker<'a, 'f> {
                 out.push(Item { frame, fixed: self.fixed, shape });
             }
         }
+    }
+
+    /// Der Teil, auf den die Beziehungskennung `id` der Folie verweist.
+    fn extra(&self, id: &str) -> Option<Rc<Part>> {
+        self.extras?.get(self.rels.get(id)?).cloned()
+    }
+
+    fn chart(&self, node: N<'a>) -> Option<Chart> {
+        let reference = node.descendants().find(|n| is(*n, "chart")).and_then(|n| reference(n, "id"))?;
+        pptx_chart::read(self.theme, &self.extra(reference)?.source)
+    }
+
+    /// SmartArt: die Formen der Zeichnung, die PowerPoint mitspeichert. false, wenn es keine gibt.
+    fn diagram(&mut self, node: N<'a>, at: Transform, out: &mut Vec<Item>) -> bool {
+        let drawing = || {
+            let ids = node.descendants().find(|n| is(*n, "relIds"))?;
+            let data = self.extra(reference(ids, "dm")?)?;
+            let doc = parse(&data.source).ok()?;
+            let id = doc.descendants().find(|n| is(*n, "dataModelExt")).and_then(|n| attr(n, "relId"))?;
+            self.extra(id)
+        };
+        let offset = dig(node, &["xfrm", "off"]).and_then(|o| Some((num(o, "x")?, num(o, "y")?)));
+        let (Some(drawing), Some((x, y))) = (drawing(), offset) else { return false };
+        let Ok(doc) = parse(&drawing.source) else { return false };
+        let Some(tree) = child(doc.root_element(), "spTree") else { return false };
+        let before = out.len();
+        let mut walker = Walker::new(self.theme, &drawing.rels, &mut *self.image);
+        (walker.fixed, walker.defaults) = (true, self.defaults);
+        walker.shapes(tree, at.offset(x, y), 0, out);
+        out.len() > before
     }
 
     fn pic(&mut self, node: N<'a>, at: Transform) -> (Option<Frame>, Shape) {
@@ -378,7 +417,12 @@ impl<'a, 'f> Walker<'a, 'f> {
         inherit.lists.extend(master_style);
 
         let body = |name: &str| inherit.bodies.iter().find_map(|b| attr(*b, name));
-        let inset = [("lIns", 91440.0), ("tIns", 45720.0), ("rIns", 91440.0), ("bIns", 45720.0)].map(|(name, or)| body(name).and_then(|v| v.parse().ok()).unwrap_or(or));
+        let mut inset = [("lIns", 91440.0), ("tIns", 45720.0), ("rIns", 91440.0), ("bIns", 45720.0)].map(|(name, or)| body(name).and_then(|v| v.parse().ok()).unwrap_or(or));
+        // SmartArt gibt dem Text einen eigenen Rahmen.
+        if let (Some(shape), Some(text)) = (frame, child(node, "txXfrm").and_then(|x| at.frame(x))) {
+            let extra = [text.x - shape.x, text.y - shape.y, shape.x + shape.w - text.x - text.w, shape.y + shape.h - text.y - text.h];
+            inset.iter_mut().zip(extra).for_each(|(i, e)| *i += e.max(0.0));
+        }
         let anchor = body("anchor").unwrap_or("t").to_owned();
         let wrap = body("wrap") != Some("none");
         let paras = child(node, "txBody").map_or_else(Vec::new, |text| self.paragraphs(text, &inherit));
@@ -634,6 +678,13 @@ fn slide(zip: &mut ZipArchive<File>, parts: &mut Parts, images: &mut Images, nam
     let doc = parse(&own.source)?;
     let (layout_doc, master_doc, theme_doc) = (optional(&layout.source)?, optional(&master.source)?, optional(&theme.source)?);
     let (layout_root, master_root) = (root(&layout_doc), root(&master_doc));
+    // Ein unlesbares Diagramm wird zum Platzhalter, statt das Öffnen abzubrechen.
+    let extras: HashMap<String, Rc<Part>> = own
+        .rels
+        .values()
+        .filter(|n| (n.starts_with("ppt/charts/") || n.starts_with("ppt/diagrams/")) && n.ends_with(".xml"))
+        .filter_map(|n| Some((n.clone(), parts.get(zip, n).ok()?)))
+        .collect();
     let theme = Theme::read(root(&theme_doc), master_root);
     let mut image = |name: &str| images.add(zip, name);
     let mut shapes = Vec::new();
@@ -668,6 +719,7 @@ fn slide(zip: &mut ZipArchive<File>, parts: &mut Parts, images: &mut Images, nam
     walker.master = master_root.and_then(|r| dig(r, &["cSld", "spTree"]));
     walker.styles = master_root.and_then(|r| child(r, "txStyles"));
     walker.defaults = defaults;
+    walker.extras = Some(&extras);
     walker.shapes(tree(&doc)?, Transform::NONE, 0, &mut shapes);
     Ok(Slide { fill, image: picture, shapes })
 }

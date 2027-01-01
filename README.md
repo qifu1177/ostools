@@ -286,7 +286,10 @@ Formeln also im Ergebnis. Ersetzen gibt es in Excel-Dateien nicht.
 PowerPoint-Dateien (.pptx, .pptm, .ppsx) werden Folie für Folie untereinander im Originallayout angezeigt,
 maßstäblich zur Fensterbreite: Texte, Tabellen, Bilder und Linien an ihrer Position, mit Hintergründen, Füllfarben,
 Schriften, Ausrichtung und Aufzählungszeichen, auch soweit sie aus Folienlayout, Master und Design stammen. Die
-Ansicht ist eine Annäherung: Diagramme und SmartArt erscheinen als Platzhalter, andere Formen als Rechteck, Ellipse
+Ansicht ist eine Annäherung. Balken-, Säulen-, Linien-, Flächen-, Kreis-, Ring- und Punktdiagramme werden aus den in
+der Datei gespeicherten Werten neu gezeichnet, andere Diagrammarten erscheinen als Platzhalter. SmartArt zeigt die von
+PowerPoint mitgespeicherte Zeichnung; fehlt sie, bleibt ein Platzhalter. Diagramme und SmartArt sind nicht änderbar.
+Andere Formen erscheinen als Rechteck, Ellipse
 oder abgerundetes Rechteck; Animationen, Schatten, Notizen und die meisten Tabellenvorlagen fehlen. Nicht installierte
 Schriften werden ersetzt, dadurch kann der Umbruch abweichen.
 Inhalte aus Folienlayout und Master lassen sich nicht bearbeiten.
@@ -330,6 +333,7 @@ die Ansicht, nicht Esc.
 - `src/xlsx_edit.rs`: geänderte Zellen in Excel-Dateien speichern
 - `src/pptx.rs`: PowerPoint-Dateien lesen und geänderte Absätze speichern (Oberfläche: `ui/pptxview.js`)
 - `src/pptx_style.rs`: Farben, Lage der Formen und Textformate der Folien
+- `src/pptx_chart.rs`: Diagrammwerte der Folien lesen (gezeichnet in `ui/pptxchart.js`)
 - `src/api.rs`: HTTP-Anfragen senden, Swagger/OpenAPI einlesen (Oberfläche: `ui/apitest.js`)
 - `src/browser.rs`: Adresszeile und erlaubte Adressen des Web-Browsers (Oberfläche: `ui/browser.js`)
 - `src/term.rs`: Shell im Pseudoterminal (Oberfläche: `ui/terminal.js`)

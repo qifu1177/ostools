@@ -8,6 +8,7 @@ pub mod git;
 mod patch;
 pub mod net;
 pub mod pptx;
+pub mod pptx_chart;
 pub mod pptx_style;
 pub mod preview;
 pub mod secrets;

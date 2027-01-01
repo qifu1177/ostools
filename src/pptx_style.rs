@@ -193,6 +193,11 @@ impl Transform {
         Some(Frame { x: self.dx + self.sx * x, y: self.dy + self.sy * y, w: self.sx * w, h: self.sy * h, rot, flip_h: flag("flipH"), flip_v: flag("flipV") })
     }
 
+    /// Für Inhalt, dessen Koordinaten an der Stelle (x, y) beginnen.
+    pub(crate) fn offset(self, x: f64, y: f64) -> Transform {
+        Transform { dx: self.dx + self.sx * x, dy: self.dy + self.sy * y, ..self }
+    }
+
     /// Die Umrechnung für den Inhalt einer Gruppe. Gedrehte Gruppen werden nicht gedreht.
     pub(crate) fn group(self, xfrm: N) -> Transform {
         let parts = (pair(xfrm, "off", "x", "y"), pair(xfrm, "ext", "cx", "cy"), pair(xfrm, "chOff", "x", "y"), pair(xfrm, "chExt", "cx", "cy"));

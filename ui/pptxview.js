@@ -153,11 +153,19 @@ window.createPptxView = ({ width, height, slides, images }, { editing, changed =
     return box;
   }
 
+  function chartBox(item) {
+    const svg = createPptxChart(item, item.frame);
+    // Die Schrift im SVG skaliert über die viewBox mit; ohne Lageangabe braucht es eine Höhe.
+    const style = item.frame ? place(item.frame) : { aspectRatio: '16 / 9' };
+    return h('div', { class: 'pptx-shape pptx-chart', style }, svg);
+  }
+
   function shape(slide, item) {
     if (item.kind === 'text') return textBox(slide, item);
     if (item.kind === 'table') return table(slide, item);
     if (item.kind === 'image') return image(item);
     if (item.kind === 'connector') return connector(item);
+    if (item.kind === 'chart') return chartBox(item);
     return h('div', { class: 'pptx-shape pptx-missing', style: place(item.frame) }, tr('pptx.missing'));
   }
 
