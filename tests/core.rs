@@ -2108,6 +2108,28 @@ fn xlsx_wird_gelesen() {
 }
 
 #[test]
+fn xlsx_zeigt_viele_zeilen() {
+    let t = Tmp::new();
+    let data: String = (1..=50_000).map(|r| format!(r#"<row r="{r}"><c r="A{r}"><v>{r}</v></c></row>"#)).collect();
+    let opened = xlsx::open(&excel_datei(&t, &format!("<sheetData>{data}</sheetData>"))).unwrap();
+    assert_eq!(text(&opened, 49_999, 0), "50000");
+    assert_eq!((opened.sheets[0].rows, opened.sheets[0].truncated), (50_020, false));
+}
+
+#[test]
+fn xlsx_kuerzt_nur_ganze_zeilen() {
+    let t = Tmp::new();
+    // 3 Zellen je Zeile, damit die Grenze mitten in einer Zeile liegt.
+    let total = xlsx::MAX_CELLS / 3 + 10;
+    let data: String = (1..=total).map(|r| format!(r#"<row r="{r}"><c><v>1</v></c><c><v>2</v></c><c><v>3</v></c></row>"#)).collect();
+    let opened = xlsx::open(&excel_datei(&t, &format!("<sheetData>{data}</sheetData>"))).unwrap();
+    let sheet = &opened.sheets[0];
+    assert!(sheet.truncated);
+    assert_eq!(sheet.rows as usize, xlsx::MAX_CELLS / 3);
+    assert_eq!(sheet.cells.len(), sheet.rows as usize * 3);
+}
+
+#[test]
 fn xlsx_speichert_nur_geaenderte_zellen() {
     let t = Tmp::new();
     let path = excel_datei(&t, BLATT);

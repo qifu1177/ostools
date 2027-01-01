@@ -30,6 +30,7 @@
   let picture = null;   // Bildeditor
   let office = null;    // Word- oder Excel-Editor; store(path) liefert das Speichern des jetzigen Stands
   let sheet = 0;        // gezeigtes Blatt einer Excel-Datei
+  let sheetPage = 0;    // gezeigte Zeilenseite darin
   let editing = false;  // Markdown, HTML: Quelltext statt Ansicht; Bild, Word, Excel: Editor statt Anzeige
   let saving = false;
   let token = 0;
@@ -143,7 +144,10 @@
   async function showSheets(mine) {
     const opened = await api.preview.xlsxOpen(file.path);
     if (mine !== token) return;
-    const view = createXlsxView(opened.sheets, { editing, start: sheet, changed: () => status(), onSheet: (i) => { sheet = i; } });
+    const view = createXlsxView(opened.sheets, {
+      editing, start: sheet, startPage: sheetPage, changed: () => status(),
+      onShow: (i, at) => { sheet = i; sheetPage = at; },
+    });
     if (editing) {
       office = { ...view, store: (path) => { const changes = view.changes(); return (expected) => api.preview.xlsxSave(path, changes, expected); } };
       doc = { mtime: opened.mtime };
@@ -204,7 +208,7 @@
     latest = next;
     if (dirty() || saving || picture?.busy()) { status(); return; }
     if (next?.path === file?.path && next?.mtime === file?.mtime && next?.size === file?.size) return;
-    if (next?.path !== file?.path) { editing = false; sheet = 0; }
+    if (next?.path !== file?.path) { editing = false; sheet = 0; sheetPage = 0; }
     load(next);
   }
 

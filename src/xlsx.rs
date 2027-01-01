@@ -8,10 +8,10 @@ use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use zip::ZipArchive;
 
-/// Mehr Zellen je Blatt würden die Oberfläche ausbremsen.
-pub const MAX_CELLS: u32 = 20_000;
+/// Gefüllte Zellen je Blatt; mehr würde die Übergabe an die Oberfläche ausbremsen. Die Zeilen zeigt sie seitenweise.
+pub const MAX_CELLS: usize = 500_000;
 const MAX_COLS: u32 = 100;
-const MAX_ROWS: u32 = 2_000;
+const MAX_MERGES: usize = 20_000;
 /// Leere Zeilen und Spalten hinter den Daten, damit sich etwas anfügen lässt.
 const SPARE_ROWS: u32 = 20;
 const SPARE_COLS: u32 = 3;
@@ -384,19 +384,26 @@ fn sheet(book: &mut Book, name: String, part: &str, source: &str) -> Result<Shee
     let fixed = fixed(&mut book.zip, part, root)?;
     let mut found = Vec::new();
     let (mut used_rows, mut used_cols) = (0, 0);
+    // Erste Zeile, die nicht mehr vollständig ankommt. Ab dort darf nichts erscheinen: Gefüllte Zellen sähen leer aus.
+    let mut cut = LAST_ROW;
     for (row, node) in rows(data) {
         for (col, c) in cells(node) {
             let Some(mut cell) = book.cell(c, row, col) else { continue };
             cell.locked |= within(&fixed, row, col);
             used_rows = used_rows.max(row.saturating_add(1));
             used_cols = used_cols.max(col.saturating_add(1));
-            if row < MAX_ROWS && col < MAX_COLS {
+            if col >= MAX_COLS {
+                continue;
+            }
+            if found.len() < MAX_CELLS {
                 found.push(cell);
+            } else {
+                cut = cut.min(row);
             }
         }
     }
     let cols = used_cols.saturating_add(SPARE_COLS).min(MAX_COLS);
-    let grid_rows = used_rows.saturating_add(SPARE_ROWS).min(MAX_ROWS).min(MAX_CELLS / cols);
+    let grid_rows = used_rows.saturating_add(SPARE_ROWS).min(cut);
     found.retain(|c| c.row < grid_rows);
     let mut seen = HashSet::new();
     found.retain(|c| seen.insert((c.row, c.col)));
@@ -404,7 +411,7 @@ fn sheet(book: &mut Book, name: String, part: &str, source: &str) -> Result<Shee
         .into_iter()
         .filter(|m| m[0] < grid_rows && m[1] < cols)
         .map(|[r, c, h, w]| [r, c, h.min(grid_rows - r), w.min(cols - c)])
-        .take(MAX_CELLS as usize)
+        .take(MAX_MERGES)
         .collect();
     let protected = child(root, "sheetProtection").and_then(|n| attr(n, "sheet")).is_some_and(|v| matches!(v, "1" | "true"));
     let truncated = used_rows > grid_rows || used_cols > cols;

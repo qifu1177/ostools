@@ -478,6 +478,7 @@ dialog p { white-space: pre-wrap; }
 .xlsx-grid td.locked { background: var(--shallow); color: var(--ink-2); }
 .xlsx-grid td.edited { background: var(--land); }
 .xlsx-grid td:focus { outline: 2px solid var(--mark); outline-offset: -2px; text-overflow: clip; }
+.xlsx-pager { flex: none; display: flex; justify-content: center; align-items: center; gap: 4px; padding: 4px 8px; border-top: 1px solid var(--coast); }
 .xlsx-tabs { flex: none; display: flex; gap: 2px; overflow-x: auto; padding: 4px 8px; border-top: 1px solid var(--coast); background: var(--shallow); }
 .xlsx-tabs button { flex: none; }
 .xlsx-tabs button[aria-selected=true] { background: var(--ink); border-color: var(--ink); color: var(--deep); }
