@@ -305,6 +305,11 @@ async fn preview_sqlite_query(jobs: State<'_, Jobs>, id: String, path: String, s
 }
 /// Über job_cancel abbrechbar.
 #[tauri::command]
+async fn preview_sqlite_script(jobs: State<'_, Jobs>, id: String, path: String, sql: String, kind: sqlite::Script, first: usize, rows: Vec<Vec<serde_json::Value>>) -> Result<String, String> {
+    job(jobs, id, move |cancel| sqlite::script(&path, &sql, kind, first, &rows, cancel)).await
+}
+
+#[tauri::command]
 async fn preview_sqlite_export(jobs: State<'_, Jobs>, id: String, path: String, sql: String) -> Result<sqlite::Exported, String> {
     job(jobs, id, move |cancel| sqlite::export_csv(&path, &sql, cancel)).await
 }
@@ -735,6 +740,7 @@ fn main() {
             preview_pptx_save,
             preview_sqlite_schema,
             preview_sqlite_query,
+            preview_sqlite_script,
             preview_sqlite_export,
             term_open,
             term_write,

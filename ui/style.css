@@ -517,4 +517,6 @@ dialog p { white-space: pre-wrap; }
 .sqlite textarea { flex: none; resize: vertical; min-height: 60px; margin: 0 8px; padding: 8px; border: 1px solid var(--coast); border-radius: 3px; background: var(--deep); color: var(--ink); font: 12.5px/1.5 ui-monospace, Menlo, Consolas, monospace; user-select: text; -webkit-user-select: text; }
 .sqlite-note { flex: none; max-height: 72px; overflow: auto; margin: 0; padding: 4px 10px; min-height: 24px; color: var(--ink-2); font-size: 12px; overflow-wrap: anywhere; user-select: text; }
 .sqlite .xlsx-grid { border-top: 1px solid var(--coast); }
+.sqlite .xlsx-grid :is(th, td) { -webkit-user-select: none; user-select: none; cursor: cell; }
+.sqlite .xlsx-grid td.picked { background: var(--select); }
 .sqlite .xlsx-grid td.null { color: var(--ink-2); font-style: italic; }

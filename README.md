@@ -309,6 +309,16 @@ lassen sich nicht rückgängig machen; ohne `BEGIN` … `COMMIT` bleiben bei ein
 wirksam. Laufende Abfragen lassen sich abbrechen. Angezeigt werden höchstens 1000 Zeilen, 50 000 Felder bzw. rund
 5 MB Text, je Feld bis 10 000 Zeichen; Binärdaten erscheinen nur mit ihrer Größe. Verschlüsselte Datenbanken werden
 nicht unterstützt.
+Im Ergebnis markiert Ziehen oder Umschalt+Klick einen Bereich, die Zeilennummer eine Zeile, der Spaltenkopf eine
+Spalte und die Ecke (oder Strg/Cmd+A) alles. Strg/Cmd+C kopiert die Werte tabulatorgetrennt, zum Einfügen in
+Tabellenprogramme; das Rechtsklick-Menü und der Kopieren-Knopf nehmen auf Wunsch die Spaltennamen mit (der Knopf
+ohne Auswahl das ganze angezeigte Ergebnis). NULL wird leer kopiert.
+Der Knopf „SQL-Skript erzeugen“ und das Rechtsklick-Menü schreiben je markierter Zeile (ohne Markierung: je Zeile des
+angezeigten Ergebnisses) eine INSERT-, UPDATE- oder DELETE-Anweisung ins SQL-Feld; ausgeführt wird sie erst mit
+„Ausführen“. Das Ergebnis muss aus einer einzigen Tabelle stammen, für UPDATE und DELETE mit vollständigem
+Primärschlüssel. Berechnete Spalten fehlen im Skript. Die Werte werden neu und ungekürzt gelesen; passen sie nicht
+mehr zur Anzeige, wird kein Skript erzeugt. Ein UPDATE setzt alle übrigen Spalten des Ergebnisses auf die bisherigen
+Werte, zum Anpassen vor dem Ausführen.
 Der Knopf „Ergebnis als CSV speichern“ führt das SQL aus dem Feld nur lesend erneut aus und legt das vollständige
 Ergebnis (ohne die Grenzen der Anzeige) als neue Datei neben der Datenbank an, z. B. `daten.csv` oder `daten (2).csv`.
 Format: UTF-8 mit BOM, Komma als Trennzeichen, NULL bleibt leer, Blobs stehen hexadezimal.

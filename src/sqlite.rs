@@ -2,8 +2,8 @@
 use crate::files::unique_path;
 use crate::msg;
 use rusqlite::types::ValueRef;
-use rusqlite::{fallible_iterator::FallibleIterator, Batch, Connection, OpenFlags};
-use serde::Serialize;
+use rusqlite::{fallible_iterator::FallibleIterator, params_from_iter, Batch, Connection, OpenFlags, Statement};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::fs::File;
 use std::io::{self, BufWriter, Read, Seek, Write};
@@ -141,6 +141,174 @@ fn cancellable<T>(db: &Connection, cancel: &AtomicBool, work: impl FnOnce() -> R
         }
         result
     })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Script {
+    Insert,
+    Update,
+    Delete,
+}
+
+/// Erzeugt je Zeile eine Anweisung für die Zeilen `first..` des Ergebnisses von `sql`. Es wird nur
+/// gelesen. Die Werte kommen neu aus der Datenbank (ungekürzt); `shown` ist die Anzeige dieser
+/// Zeilen und muss noch dazu passen.
+pub fn script(path: &str, sql: &str, kind: Script, first: usize, shown: &[Vec<Value>], cancel: &AtomicBool) -> Result<String, String> {
+    let db = connect(path, false)?;
+    cancellable(&db, cancel, || {
+        let mut last = None;
+        let mut batch = Batch::new(&db, sql);
+        while let Some(statement) = batch.next().map_err(fail)? {
+            if !statement.readonly() {
+                return Err(msg("err.sqlite_readonly", &[]));
+            }
+            if statement.column_count() > 0 {
+                last = Some(statement);
+            }
+        }
+        let statement = last.ok_or_else(|| msg("err.sqlite_no_result", &[]))?;
+        write_script(&db, statement, kind, first, shown)
+    })
+}
+
+/// Eine Ergebnisspalte, die unverändert aus einer Tabellenspalte stammt.
+struct Source {
+    index: usize,
+    name: String,
+    key: bool,
+}
+
+/// Die eine Tabelle, aus der das Ergebnis stammt, und ihre darin enthaltenen Spalten.
+fn sources(db: &Connection, statement: &Statement<'_>) -> Result<(String, Vec<Source>), String> {
+    let unclear = || msg("err.sqlite_no_table", &[]);
+    let mut table: Option<String> = None;
+    let mut origins = Vec::new();
+    for (index, column) in statement.columns_with_metadata().enumerate() {
+        // Berechnete Spalten haben keine Herkunft.
+        let (Some(base), Some(from), Some(name)) = (column.database_name(), column.table_name(), column.origin_name()) else {
+            continue;
+        };
+        if base != "main" || table.as_deref().is_some_and(|t| t != from) {
+            return Err(unclear());
+        }
+        table = Some(from.to_owned());
+        origins.push((index, name.to_owned()));
+    }
+    let table = table.ok_or_else(unclear)?;
+    let mut info = db.prepare("SELECT name, pk > 0, hidden FROM pragma_table_xinfo(?1)").map_err(fail)?;
+    let columns: Vec<(String, bool, i64)> = info.query_map([&table], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).and_then(Iterator::collect).map_err(fail)?;
+    let mut found: Vec<Source> = Vec::new();
+    for (index, name) in origins {
+        // Berechnete Tabellenspalten (hidden) lassen sich nicht schreiben.
+        let Some(&(_, key, _)) = columns.iter().find(|c| c.0 == name && c.2 == 0) else { continue };
+        if found.iter().any(|s| s.name == name) {
+            return Err(unclear());
+        }
+        found.push(Source { index, name, key });
+    }
+    if found.is_empty() {
+        return Err(unclear());
+    }
+    let keys = columns.iter().filter(|c| c.1).count();
+    // Ohne vollständigen Schlüssel ist keine Spalte als Schlüssel brauchbar.
+    if keys == 0 || found.iter().filter(|s| s.key).count() != keys {
+        found.iter_mut().for_each(|s| s.key = false);
+    }
+    Ok((table, found))
+}
+
+fn quote(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
+}
+
+/// Der Wert als SQL-Literal.
+fn literal(value: ValueRef<'_>) -> String {
+    let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02X}")).collect::<String>();
+    match value {
+        ValueRef::Null => "NULL".to_owned(),
+        ValueRef::Integer(n) => n.to_string(),
+        ValueRef::Real(x) if x.is_finite() => format!("{x:?}"),
+        ValueRef::Real(x) => if x > 0.0 { "9e999" } else { "-9e999" }.to_owned(),
+        ValueRef::Text(bytes) => match std::str::from_utf8(bytes) {
+            Ok(text) if !text.contains('\0') => format!("'{}'", text.replace('\'', "''")),
+            _ => format!("CAST(X'{}' AS TEXT)", hex(bytes)),
+        },
+        ValueRef::Blob(bytes) => format!("X'{}'", hex(bytes)),
+    }
+}
+
+/// Passt der Wert noch zur Anzeige? JavaScript unterscheidet 1 und 1.0 nicht.
+fn unchanged(value: ValueRef<'_>, shown: &Value) -> bool {
+    let now = cell(value, &mut 0);
+    match (now.as_f64(), shown.as_f64()) {
+        (Some(a), Some(b)) => (a - b).abs() <= a.abs() * 1e-15,
+        _ => now == *shown,
+    }
+}
+
+fn write_script(db: &Connection, mut statement: Statement<'_>, kind: Script, first: usize, shown: &[Vec<Value>]) -> Result<String, String> {
+    let (table, columns) = sources(db, &statement)?;
+    let (keys, others): (Vec<&Source>, Vec<&Source>) = columns.iter().partition(|c| c.key);
+    if kind != Script::Insert && keys.is_empty() {
+        return Err(msg("err.sqlite_no_key", &[&table]));
+    }
+    if kind == Script::Update && others.is_empty() {
+        return Err(msg("err.sqlite_only_key", &[]));
+    }
+    let target = quote(&table);
+    // UNION oder Selbstverknüpfung können Werte liefern, die so in keiner Zeile der Tabelle stehen.
+    let conditions: Vec<String> = keys.iter().map(|c| format!("{} = ?", quote(&c.name))).chain(others.iter().map(|c| format!("{} IS ?", quote(&c.name)))).collect();
+    let mut exists = match kind {
+        // Ohne Schlüssel müsste jede Zeile die ganze Tabelle durchsuchen.
+        Script::Insert if keys.is_empty() => None,
+        _ => Some(db.prepare(&format!("SELECT 1 FROM {target} WHERE {}", conditions.join(" AND "))).map_err(fail)?),
+    };
+    let changed = || msg("err.sqlite_changed", &[]);
+    let mut out = String::new();
+    let mut rows = statement.raw_query();
+    for _ in 0..first {
+        rows.next().map_err(fail)?.ok_or_else(changed)?;
+    }
+    for expected in shown {
+        let row = rows.next().map_err(fail)?.ok_or_else(changed)?;
+        let value = |c: &Source| row.get_ref(c.index).map_err(fail);
+        for c in &columns {
+            if !expected.get(c.index).is_some_and(|e| value(c).is_ok_and(|v| unchanged(v, e))) {
+                return Err(changed());
+            }
+        }
+        if let Some(exists) = exists.as_mut() {
+            // "= NULL" träfe keine, "IS NULL" womöglich mehrere Zeilen.
+            let null_key = keys.iter().any(|c| matches!(value(c), Ok(ValueRef::Null)));
+            if null_key && kind != Script::Insert {
+                return Err(msg("err.sqlite_no_key", &[&table]));
+            }
+            let values = keys.iter().chain(&others).map(|c| value(c)).collect::<Result<Vec<_>, _>>()?;
+            if !null_key && !exists.exists(params_from_iter(values)).map_err(fail)? {
+                return Err(msg("err.sqlite_not_in_table", &[&table]));
+            }
+        }
+        let pairs = |list: &[&Source], separator: &str| -> Result<String, String> {
+            let parts = list.iter().map(|c| Ok(format!("{} = {}", quote(&c.name), literal(value(c)?))));
+            Ok(parts.collect::<Result<Vec<_>, String>>()?.join(separator))
+        };
+        let line = match kind {
+            Script::Insert => {
+                let names: Vec<String> = columns.iter().map(|c| quote(&c.name)).collect();
+                let values = columns.iter().map(|c| value(c).map(literal)).collect::<Result<Vec<_>, _>>()?;
+                format!("INSERT INTO {target} ({}) VALUES ({});", names.join(", "), values.join(", "))
+            }
+            Script::Update => format!("UPDATE {target} SET {} WHERE {};", pairs(&others, ", ")?, pairs(&keys, " AND ")?),
+            Script::Delete => format!("DELETE FROM {target} WHERE {};", pairs(&keys, " AND ")?),
+        };
+        out.push_str(&line);
+        out.push('\n');
+        if out.len() > MAX_RESULT {
+            return Err(msg("err.sqlite_script_large", &[]));
+        }
+    }
+    Ok(out)
 }
 
 #[derive(Debug, Serialize)]

@@ -2522,3 +2522,54 @@ fn sqlite_csv_export_hinterlaesst_bei_fehlern_nichts() {
     assert!(!tmp.p("a/daten.csv").exists());
     assert_eq!(sql(&db, "SELECT * FROM person", false).unwrap().rows.len(), 2);
 }
+
+/// Skript für alle Zeilen, mit der Anzeige so, wie die Oberfläche sie zurückschickt.
+fn script(db: &str, text: &str, kind: sqlite::Script) -> Result<String, String> {
+    let rows = sql(db, text, false).unwrap().rows;
+    sqlite::script(db, text, kind, 0, &rows, &AtomicBool::new(false))
+}
+
+#[test]
+fn sqlite_skripte_aus_dem_ergebnis() {
+    use sqlite::Script::{Delete, Insert, Update};
+    let tmp = Tmp::new();
+    let db = database(&tmp);
+    sql(&db, "CREATE TABLE \"a b\" (k INTEGER, l TEXT, v REAL, d BLOB, g AS (k + 1), PRIMARY KEY (k, l)); INSERT INTO \"a b\" VALUES (9223372036854775807, 'O''Neil', 1.0, x'00FF')", true).unwrap();
+    let all = "SELECT *, 2 AS extra FROM \"a b\"";
+    assert_eq!(script(&db, all, Insert).unwrap(), "INSERT INTO \"a b\" (\"k\", \"l\", \"v\", \"d\") VALUES (9223372036854775807, 'O''Neil', 1.0, X'00FF');\n");
+    assert_eq!(script(&db, all, Update).unwrap(), "UPDATE \"a b\" SET \"v\" = 1.0, \"d\" = X'00FF' WHERE \"k\" = 9223372036854775807 AND \"l\" = 'O''Neil';\n");
+    assert_eq!(script(&db, all, Delete).unwrap(), "DELETE FROM \"a b\" WHERE \"k\" = 9223372036854775807 AND \"l\" = 'O''Neil';\n");
+    // Lange Texte kommen ungekürzt ins Skript, und es läuft.
+    sql(&db, &format!("UPDATE person SET name = '{}' WHERE id = 1", "x".repeat(20_000)), true).unwrap();
+    let inserts = script(&db, "SELECT * FROM person ORDER BY id", Insert).unwrap();
+    assert!(inserts.contains(&"x".repeat(20_000)) && inserts.ends_with("VALUES (2, NULL);\n"));
+    sql(&db, &script(&db, "SELECT * FROM person", Delete).unwrap(), true).unwrap();
+    sql(&db, &inserts, true).unwrap();
+    assert_eq!(sql(&db, "SELECT * FROM person", false).unwrap().rows.len(), 2);
+    // Nur die gewählten Zeilen.
+    let text = "SELECT id FROM person ORDER BY id";
+    let second = sql(&db, text, false).unwrap().rows.split_off(1);
+    assert_eq!(sqlite::script(&db, text, Delete, 1, &second, &AtomicBool::new(false)).unwrap(), "DELETE FROM \"person\" WHERE \"id\" = 2;\n");
+}
+
+#[test]
+fn sqlite_skripte_lehnen_unklare_ergebnisse_ab() {
+    use sqlite::Script::{Delete, Insert, Update};
+    let tmp = Tmp::new();
+    let db = database(&tmp);
+    sql(&db, "CREATE TABLE ort (id INTEGER PRIMARY KEY, name TEXT); INSERT INTO ort VALUES (7, 'Kiel')", true).unwrap();
+    let fails = |text: &str, kind| script(&db, text, kind).unwrap_err();
+    assert_eq!(fails("SELECT 1", Insert), "err.sqlite_no_table");
+    assert_eq!(fails("SELECT * FROM person, ort", Insert), "err.sqlite_no_table");
+    assert_eq!(fails("SELECT name FROM namen", Delete), "err.sqlite_no_key\u{1f}person");
+    assert_eq!(fails("SELECT id FROM person", Update), "err.sqlite_only_key");
+    // UNION meldet nur die erste Tabelle; die Zeile aus der zweiten darf kein DELETE werden.
+    assert_eq!(fails("SELECT * FROM person UNION ALL SELECT * FROM ort", Delete), "err.sqlite_not_in_table\u{1f}person");
+    assert_eq!(fails("SELECT a.id, b.name FROM person a, person b WHERE a.id = 2 AND b.id = 1", Update), "err.sqlite_not_in_table\u{1f}person");
+    assert_eq!(fails("SELECT * FROM person UNION ALL SELECT * FROM ort", Insert), "err.sqlite_not_in_table\u{1f}person");
+    // Seit der Anzeige geändert.
+    let text = "SELECT * FROM ort";
+    let shown = sql(&db, text, false).unwrap().rows;
+    sql(&db, "UPDATE ort SET name = 'Husum'", true).unwrap();
+    assert_eq!(sqlite::script(&db, text, Delete, 0, &shown, &AtomicBool::new(false)).unwrap_err(), "err.sqlite_changed");
+}
