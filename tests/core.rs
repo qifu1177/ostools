@@ -2203,3 +2203,21 @@ fn xlsx_sperrt_tabellenkopf_und_matrixformel() {
     }
     xlsx_edit::save(&path, &[aenderung(1, 0, "5")], opened.mtime).unwrap();
 }
+
+#[test]
+fn groessengrenzen_auf_wunsch_aufheben() {
+    let t = Tmp::new();
+    fs::write(t.p("a/gross"), vec![b'x'; preview::MAX_TEXT as usize + 1]).unwrap();
+    let read = harbormaster::forced(true, || preview::read_text(&t.s("a/gross"))).unwrap();
+    assert_eq!(read.text.len(), preview::MAX_TEXT as usize + 1);
+    // Die Zustimmung gilt nur für diesen einen Aufruf.
+    fs::write(t.p("a/gross.bin"), vec![0; preview::MAX_TEXT as usize + 1]).unwrap();
+    assert_eq!(preview::read_text(&t.s("a/gross.bin")).unwrap_err(), "err.not_text");
+    assert_eq!(preview::read_text(&t.s("a/gross")).unwrap_err(), "err.too_big");
+
+    let gross = vec![b' '; docx::MAX_XML as usize + 1];
+    docx_datei(&t.p("a/gross.docx"), &[("word/document.xml", &gross)]);
+    // Nicht mehr „zu groß“; der Inhalt aus Leerzeichen ist dann bloß kein XML.
+    let forced = harbormaster::forced(true, || docx::to_html(&t.s("a/gross.docx")));
+    assert_eq!(forced.unwrap_err(), "err.not_docx");
+}

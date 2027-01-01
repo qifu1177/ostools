@@ -72,21 +72,21 @@
       page: (path, html) => call('preview_page', { path, html }),
       pageUrl: (name) => window.__TAURI__.core.convertFileSrc(name, 'preview'),
       url: (path) => window.__TAURI__.core.convertFileSrc(path),
-      read: (path) => call('preview_read', { path }),
+      read: (path, force = false) => call('preview_read', { path, force }),
       write: (path, text, crlf, expected) => call('preview_write', { path, text, crlf, expected }),
       markdown: (text) => call('preview_markdown', { text }),
-      docx: (path) => call('preview_docx', { path }),
-      docxOpen: (path) => call('preview_docx_open', { path }),
-      docxSave: (path, blocks, expected) => call('preview_docx_save', { path, blocks, expected }),
-      xlsxOpen: (path) => call('preview_xlsx_open', { path }),
-      xlsxSave: (path, changes, expected) => call('preview_xlsx_save', { path, changes, expected }),
+      docx: (path, force = false) => call('preview_docx', { path, force }),
+      docxOpen: (path, force = false) => call('preview_docx_open', { path, force }),
+      docxSave: (path, blocks, expected, force = false) => call('preview_docx_save', { path, blocks, expected, force }),
+      xlsxOpen: (path, force = false) => call('preview_xlsx_open', { path, force }),
+      xlsxSave: (path, changes, expected, force = false) => call('preview_xlsx_save', { path, changes, expected, force }),
       // Bilder gehen roh über die Brücke: davor der Änderungszeitpunkt bzw. die Angaben zum Ziel.
-      readImage: async (path) => {
-        const data = await call('preview_read_image', { path });
+      readImage: async (path, force = false) => {
+        const data = await call('preview_read_image', { path, force });
         return { mtime: new DataView(data).getFloat64(0, true), bytes: new Uint8Array(data, 8) };
       },
-      writeImage: (path, bytes, expected) => {
-        const head = new TextEncoder().encode(JSON.stringify({ path, expected }));
+      writeImage: (path, bytes, expected, force = false) => {
+        const head = new TextEncoder().encode(JSON.stringify({ path, expected, force }));
         const body = new Uint8Array(4 + head.length + bytes.length);
         new DataView(body.buffer).setUint32(0, head.length, true);
         body.set(head, 4);

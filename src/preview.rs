@@ -1,9 +1,10 @@
 //! Vorschau: Textdateien und Bilder lesen und speichern, Markdown in HTML wandeln.
-use crate::msg;
+use crate::{limit, msg};
 use percent_encoding::percent_decode_str;
 use pulldown_cmark::{html, CowStr, Event, Options, Parser, Tag};
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -36,7 +37,13 @@ pub fn read_text(path: &str) -> Result<Text, String> {
     if !meta.is_file() {
         return Err(msg("err.not_text", &[]));
     }
-    if meta.len() > MAX_TEXT {
+    if meta.len() > limit(MAX_TEXT) {
+        // Große Binärdateien (Archive, Abbilder) gleich abweisen, statt erst nachzufragen.
+        let mut head = Vec::new();
+        fs::File::open(path).and_then(|f| f.take(8192).read_to_end(&mut head)).map_err(fail)?;
+        if head.contains(&0) {
+            return Err(msg("err.not_text", &[]));
+        }
         return Err(msg("err.too_big", &[]));
     }
     let bytes = fs::read(path).map_err(fail)?;
@@ -102,7 +109,7 @@ pub fn read_image(path: &str) -> Result<Vec<u8>, String> {
     if !meta.is_file() || format.is_none() {
         return Err(msg("err.not_image", &[]));
     }
-    if meta.len() > MAX_IMAGE {
+    if meta.len() > limit(MAX_IMAGE) {
         return Err(msg("err.image_too_big", &[]));
     }
     let bytes = fs::read(&real).map_err(fail)?;
@@ -118,6 +125,8 @@ pub fn read_image(path: &str) -> Result<Vec<u8>, String> {
 struct ImageTarget {
     path: String,
     expected: Option<f64>,
+    #[serde(default)]
+    force: bool,
 }
 
 /// Aufbau: Länge der Angaben (u32, Little Endian), Angaben als JSON, Bilddaten.
@@ -134,7 +143,7 @@ pub fn write_image(request: &[u8]) -> Result<Saved, String> {
         return Err(invalid());
     }
     // Sonst ließe sich das Ergebnis nicht mehr öffnen.
-    if bytes.len() as u64 > MAX_IMAGE {
+    if bytes.len() as u64 > crate::forced(target.force, || limit(MAX_IMAGE)) {
         return Err(msg("err.image_too_big", &[]));
     }
     replace(&target.path, bytes, target.expected)

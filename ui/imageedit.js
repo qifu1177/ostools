@@ -93,7 +93,7 @@
   // Liefert den Editor für die Bilddaten; onChange läuft nach jeder Änderung, onIdle nach jeder Eingabe.
   window.createImageEditor = async (bytes, type, onChange, onIdle) => {
     const bitmap = await createImageBitmap(new Blob([bytes], { type }), { imageOrientation: 'from-image' }).catch(() => { throw new Error('err.not_image'); });
-    if (bitmap.width > MAX_SIDE || bitmap.height > MAX_SIDE || bitmap.width * bitmap.height > MAX_PIXELS) throw new Error('err.image_too_big');
+    if (bitmap.width > MAX_SIDE || bitmap.height > MAX_SIDE || bitmap.width * bitmap.height > MAX_PIXELS) throw new Error('err.image_pixels');
     const original = () => redraw(bitmap, bitmap.width, bitmap.height, (g) => g.drawImage(bitmap, 0, 0));
 
     let ops = [];

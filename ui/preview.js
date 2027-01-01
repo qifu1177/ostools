@@ -22,6 +22,8 @@
 
   // Diese Arten sind Text mit eigener Ansicht.
   const RENDERED = ['markdown', 'html'];
+  // Diese Grenzen darf der Nutzer für die gezeigte Datei aufheben.
+  const TOO_BIG = ['err.too_big', 'err.docx_too_big', 'err.xlsx_too_big', 'err.image_too_big'];
 
   let isOpen = false;
   let file = null;      // gezeigter Eintrag
@@ -34,6 +36,7 @@
   let sheetColPage = 0; // und Spaltenseite
   let editing = false;  // Markdown, HTML: Quelltext statt Ansicht; Bild, Word, Excel: Editor statt Anzeige
   let saving = false;
+  let agreed = null;    // Pfad der Datei, die trotz Größe geöffnet werden soll
   let token = 0;
   let pages = 0;
 
@@ -119,8 +122,10 @@
     load(latest);
   }
 
+  const force = () => agreed === file.path;
+
   async function edit(mine) {
-    const read = await api.preview.readImage(file.path);
+    const read = await api.preview.readImage(file.path, force());
     if (mine !== token) return;
     const image = await createImageEditor(read.bytes, imageType(file.name), () => status(), () => update(latest));
     if (mine !== token) return;
@@ -132,10 +137,10 @@
   }
 
   async function editWord(mine) {
-    const opened = await api.preview.docxOpen(file.path);
+    const opened = await api.preview.docxOpen(file.path, force());
     if (mine !== token) return;
     const word = createDocxEditor(opened.html, () => { status(); find.update(); });
-    office = { ...word, store: (path) => { const blocks = word.blocks(); return (expected) => api.preview.docxSave(path, blocks, expected); } };
+    office = { ...word, store: (path) => { const blocks = word.blocks(); const big = force(); return (expected) => api.preview.docxSave(path, blocks, expected, big); } };
     doc = { mtime: opened.mtime };
     ui.body.replaceChildren(office.el);
     find.refresh();
@@ -143,14 +148,14 @@
   }
 
   async function showSheets(mine) {
-    const opened = await api.preview.xlsxOpen(file.path);
+    const opened = await api.preview.xlsxOpen(file.path, force());
     if (mine !== token) return;
     const view = createXlsxView(opened.sheets, {
       editing, start: sheet, startPage: sheetPage, startColPage: sheetColPage, changed: () => { status(); find.update(); },
       onShow: (i, at, atCol) => { sheet = i; sheetPage = at; sheetColPage = atCol; },
     });
     if (editing) {
-      office = { ...view, store: (path) => { const changes = view.changes(); return (expected) => api.preview.xlsxSave(path, changes, expected); } };
+      office = { ...view, store: (path) => { const changes = view.changes(); const big = force(); return (expected) => api.preview.xlsxSave(path, changes, expected, big); } };
       doc = { mtime: opened.mtime };
     }
     ui.body.replaceChildren(view.el);
@@ -168,13 +173,15 @@
   async function load(next) {
     const mine = ++token;
     file = next; doc = null; picture = null; office = null;
+    // Die Zustimmung verfällt, sobald eine andere Datei gezeigt wird.
+    if (next?.path !== agreed) agreed = null;
     status();
     if (!next) { message('preview.none'); return; }
     message('preview.loading');
     const kind = kindOf(next.name);
     try {
       if (kind === 'text' || RENDERED.includes(kind)) {
-        const read = await api.preview.read(next.path);
+        const read = await api.preview.read(next.path, force());
         if (mine !== token) return;
         editor.load(read.text);
         doc = { ...read, text: editor.snapshot() };
@@ -182,7 +189,7 @@
       } else if (kind === 'docx' && editing) {
         await editWord(mine);
       } else if (kind === 'docx') {
-        const html = await api.preview.docx(next.path);
+        const html = await api.preview.docx(next.path, force());
         if (mine !== token) return;
         if (html) show(html); else message('preview.empty');
       } else if (kind === 'xlsx') {
@@ -197,10 +204,18 @@
       }
     } catch (e) {
       if (mine !== token) return;
-      const p = h('p', { class: 'empty' }, tr(e.message));
-      ui.body.replaceChildren(p);
+      if (TOO_BIG.includes(e.message) && !force()) askAnyway(next, e.message);
+      else ui.body.replaceChildren(h('p', { class: 'empty' }, tr(e.message)));
       find.refresh();
     }
+  }
+
+  // Die Frage steht in der Vorschau statt in einem Dialog, damit das Blättern durch die Dateien nicht stockt.
+  function askAnyway(next, reason) {
+    const yes = h('button', { class: 'anyway', 'data-i18n': 'preview.openAnyway', onclick: () => { agreed = next.path; load(next); } });
+    const box = h('div', { class: 'empty' }, h('p', { 'data-i18n': reason }), h('p', { 'data-i18n': 'preview.anywayAsk' }), yes);
+    translate(box);
+    ui.body.replaceChildren(box);
   }
 
   // Solange Änderungen offen sind, bleibt die Vorschau bei ihrer Datei.
@@ -236,7 +251,7 @@
       const store = office?.store(path);
       const text = image || store ? null : snapshot.toString();
       const put = image
-        ? (expected) => api.preview.writeImage(path, image.bytes, expected)
+        ? (expected) => api.preview.writeImage(path, image.bytes, expected, force())
         : store ?? ((expected) => api.preview.write(path, text, doc.crlf, expected));
       const done = await write(put, doc.mtime);
       if (!done) return false;
@@ -298,11 +313,11 @@
     async close() {
       if (!(await leave())) return false;
       setFull(false); find.close();
-      isOpen = false; el.hidden = true; token++; file = null; doc = null; picture = null; office = null; latest = null;
+      isOpen = false; el.hidden = true; token++; file = null; doc = null; picture = null; office = null; latest = null; agreed = null;
       ui.body.replaceChildren();
       return true;
     },
-    focus() { (ui.body.querySelector('.cm-content, .markdown, .docx-p[contenteditable], td[contenteditable], .xlsx-grid, canvas, video, iframe') ?? ui.save).focus(); },
+    focus() { (ui.body.querySelector('.cm-content, .markdown, .docx-p[contenteditable], td[contenteditable], .xlsx-grid, canvas, video, iframe, .anyway') ?? ui.save).focus(); },
   };
 
   // Läuft vor dem Tastaturkürzel-Handler in files.js (Skriptreihenfolge).

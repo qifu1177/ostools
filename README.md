@@ -229,7 +229,13 @@ F3 oder der Knopf „Vorschau“ in der Mitte zeigt die im aktiven Fenster ausge
 Bild, Video, PDF, Word (.docx), Excel (.xlsx, .xlsm), Markdown, HTML oder Text. Ist im aktiven Fenster ein Terminal- oder Git-Tab offen, ersetzt die Vorschau
 dieses Fenster und zeigt die Auswahl des anderen. Der Vorschau-Knopf in der Aktionsleiste eines Fensters erscheint,
 sobald dort genau eine Datei ausgewählt ist, und zeigt sie immer anstelle des linken Fensters.
-Text, Markdown und HTML (UTF-8, bis 20 MB) lassen sich bearbeiten und speichern, ebenso PNG- und JPEG-Bilder (bis 50 MB
+Ist eine Datei für die Vorschau zu groß (Text, Markdown, HTML über 20 MB, Word und Excel über den unten genannten Grenzen,
+Bilder beim Bearbeiten über 50 MB), fragt die Vorschau, ob sie trotzdem angezeigt werden soll. Nach „Trotzdem anzeigen“
+gelten diese Grenzen auch beim Bearbeiten und Speichern nicht, bis eine andere Datei gezeigt wird. Sehr große Dateien können
+viel Speicher belegen und die App ausbremsen oder zum Absturz bringen. Die 64 Megapixel für die Bildbearbeitung und die
+Kürzungen der Excel-Ansicht (Zellen je Blatt) sowie die 30 MB für Word-Bilder bleiben bestehen.
+
+Text, Markdown und HTML (UTF-8, bis 20 MB ohne Rückfrage) lassen sich bearbeiten und speichern, ebenso PNG- und JPEG-Bilder (bis 50 MB
 und 64 Megapixel): drehen, spiegeln, zuschneiden, Größe ändern, Freihand, Pfeil, Rechteck und Text, mit Rückgängig
 (Strg/Cmd+Z) und Wiederholen (Strg/Cmd+Umschalt+Z oder Strg/Cmd+Y). Speichern überschreibt das Original und fragt nach, wenn die Datei inzwischen geändert wurde. Dabei
 gehen Aufnahmedaten (EXIF, etwa Datum und GPS), Farbprofil und 16-Bit-Farbtiefe verloren; JPEG wird neu komprimiert. Animierte PNG sowie andere

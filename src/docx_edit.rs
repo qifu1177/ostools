@@ -647,7 +647,7 @@ pub fn save(path: &str, blocks: &[Block], expected: f64) -> Result<preview::Save
         done = para.range.end;
     }
     body.push_str(&source[done..]);
-    if body.len() as u64 > MAX_XML {
+    if body.len() as u64 > crate::limit(MAX_XML) {
         return Err(msg("err.docx_too_big", &[]));
     }
     // Lieber nicht speichern als eine Datei, die sich nicht mehr öffnen lässt.

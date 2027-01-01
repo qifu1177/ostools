@@ -1,5 +1,5 @@
 //! Vorschau für Word-Dateien (.docx): wandelt Text, Listen, Tabellen und Bilder in HTML, zum Lesen. Bearbeitet wird in docx_edit.rs.
-use crate::msg;
+use crate::{limit, msg, node_limit};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use roxmltree::{Document, Node, ParsingOptions};
 use std::collections::HashMap;
@@ -28,7 +28,7 @@ pub(crate) fn part(zip: &mut ZipArchive<File>, name: &str, max: u64) -> Result<O
         Err(_) => return Err(invalid()),
     };
     let mut out = Vec::new();
-    entry.take(max + 1).read_to_end(&mut out).map_err(|_| invalid())?;
+    entry.take(max.saturating_add(1)).read_to_end(&mut out).map_err(|_| invalid())?;
     if out.len() as u64 > max {
         return Err(msg("err.docx_too_big", &[]));
     }
@@ -36,11 +36,11 @@ pub(crate) fn part(zip: &mut ZipArchive<File>, name: &str, max: u64) -> Result<O
 }
 
 pub(crate) fn xml(zip: &mut ZipArchive<File>, name: &str) -> Result<Option<String>, String> {
-    part(zip, name, MAX_XML)?.map(|bytes| String::from_utf8(bytes).map_err(|_| invalid())).transpose()
+    part(zip, name, limit(MAX_XML))?.map(|bytes| String::from_utf8(bytes).map_err(|_| invalid())).transpose()
 }
 
 pub(crate) fn parse(source: &str) -> Result<Document<'_>, String> {
-    let options = ParsingOptions { nodes_limit: MAX_NODES, ..ParsingOptions::default() };
+    let options = ParsingOptions { nodes_limit: node_limit(MAX_NODES), ..ParsingOptions::default() };
     Document::parse_with_options(source, options).map_err(|e| if matches!(e, roxmltree::Error::NodesLimitReached) { msg("err.docx_too_big", &[]) } else { invalid() })
 }
 

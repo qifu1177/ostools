@@ -82,7 +82,7 @@ pub(crate) fn too_big() -> String {
 }
 
 pub(crate) fn parse(source: &str) -> Result<Document<'_>, String> {
-    let options = ParsingOptions { nodes_limit: MAX_NODES, ..ParsingOptions::default() };
+    let options = ParsingOptions { nodes_limit: crate::node_limit(MAX_NODES), ..ParsingOptions::default() };
     Document::parse_with_options(source, options).map_err(|e| if matches!(e, roxmltree::Error::NodesLimitReached) { too_big() } else { invalid() })
 }
 
@@ -424,7 +424,7 @@ pub fn open(path: &str) -> Result<Opened, String> {
         let source = required(&mut book.zip, &part)?;
         // Alle Blätter gehen zusammen an die Oberfläche.
         total += source.len() as u64;
-        if total > 2 * docx::MAX_XML {
+        if total > crate::limit(2 * docx::MAX_XML) {
             return Err(too_big());
         }
         sheets.push(sheet(&mut book, name, &part, &source)?);

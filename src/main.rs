@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use harbormaster::{api, archive, browser, docx, docx_edit, files, git, msg, net, preview, secrets, term, xlsx, xlsx_edit};
+use harbormaster::{api, archive, browser, docx, docx_edit, files, forced, git, msg, net, preview, secrets, term, xlsx, xlsx_edit};
 use notify::{RecursiveMode, Watcher};
 use serde::Serialize;
 use serde_json::Value;
@@ -248,16 +248,16 @@ fn page_response(app: &AppHandle, request: &str) -> tauri::http::Response<Vec<u8
     response
 }
 #[tauri::command]
-async fn preview_read(path: String) -> Result<preview::Text, String> {
-    blocking(move || preview::read_text(&path)).await
+async fn preview_read(path: String, force: bool) -> Result<preview::Text, String> {
+    blocking(move || forced(force, || preview::read_text(&path))).await
 }
 #[tauri::command]
 async fn preview_write(path: String, text: String, crlf: bool, expected: Option<f64>) -> Result<preview::Saved, String> {
     blocking(move || preview::write_text(&path, &text, crlf, expected)).await
 }
 #[tauri::command]
-async fn preview_read_image(path: String) -> Result<tauri::ipc::Response, String> {
-    blocking(move || preview::read_image(&path)).await.map(tauri::ipc::Response::new)
+async fn preview_read_image(path: String, force: bool) -> Result<tauri::ipc::Response, String> {
+    blocking(move || forced(force, || preview::read_image(&path))).await.map(tauri::ipc::Response::new)
 }
 /// Die Bilddaten kommen roh statt als JSON-Liste, siehe preview::write_image.
 #[tauri::command]
@@ -267,24 +267,24 @@ async fn preview_write_image(request: tauri::ipc::Request<'_>) -> Result<preview
     blocking(move || preview::write_image(&body)).await
 }
 #[tauri::command]
-async fn preview_docx(path: String) -> Result<String, String> {
-    blocking(move || docx::to_html(&path)).await
+async fn preview_docx(path: String, force: bool) -> Result<String, String> {
+    blocking(move || forced(force, || docx::to_html(&path))).await
 }
 #[tauri::command]
-async fn preview_docx_open(path: String) -> Result<docx_edit::Opened, String> {
-    blocking(move || docx_edit::open(&path)).await
+async fn preview_docx_open(path: String, force: bool) -> Result<docx_edit::Opened, String> {
+    blocking(move || forced(force, || docx_edit::open(&path))).await
 }
 #[tauri::command]
-async fn preview_docx_save(path: String, blocks: Vec<docx_edit::Block>, expected: f64) -> Result<preview::Saved, String> {
-    blocking(move || docx_edit::save(&path, &blocks, expected)).await
+async fn preview_docx_save(path: String, blocks: Vec<docx_edit::Block>, expected: f64, force: bool) -> Result<preview::Saved, String> {
+    blocking(move || forced(force, || docx_edit::save(&path, &blocks, expected))).await
 }
 #[tauri::command]
-async fn preview_xlsx_open(path: String) -> Result<xlsx::Opened, String> {
-    blocking(move || xlsx::open(&path)).await
+async fn preview_xlsx_open(path: String, force: bool) -> Result<xlsx::Opened, String> {
+    blocking(move || forced(force, || xlsx::open(&path))).await
 }
 #[tauri::command]
-async fn preview_xlsx_save(path: String, changes: Vec<xlsx_edit::Change>, expected: f64) -> Result<preview::Saved, String> {
-    blocking(move || xlsx_edit::save(&path, &changes, expected)).await
+async fn preview_xlsx_save(path: String, changes: Vec<xlsx_edit::Change>, expected: f64, force: bool) -> Result<preview::Saved, String> {
+    blocking(move || forced(force, || xlsx_edit::save(&path, &changes, expected))).await
 }
 #[tauri::command]
 async fn preview_markdown(text: String) -> Result<String, String> {

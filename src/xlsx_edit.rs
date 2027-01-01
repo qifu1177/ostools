@@ -326,7 +326,7 @@ pub fn save(path: &str, changes: &[Change], expected: f64) -> Result<preview::Sa
             return Err(msg("err.xlsx_locked", &[]));
         }
         let (text, lost) = rewrite(&book, &source, edits)?;
-        if text.len() as u64 > docx::MAX_XML {
+        if text.len() as u64 > crate::limit(docx::MAX_XML) {
             return Err(xlsx::too_big());
         }
         dropped |= lost;
