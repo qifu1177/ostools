@@ -3,7 +3,7 @@
   const api = window.api;
   const THEMES = ['system', 'light', 'dark'];
   const IDLE_MINUTES = [1, 5, 10, 15, 30, 60];
-  const SECTIONS = ['system', 'passwords', 'favorites'];
+  const SECTIONS = ['system', 'passwords', 'favorites', 'bookmarks'];
   const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
   let settings = { language: 'system', theme: 'system', idle: 5, section: 'system', navWidth: null };
 

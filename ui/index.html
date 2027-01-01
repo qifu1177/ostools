@@ -97,6 +97,7 @@
     <button type="button" data-section="system" aria-current="page" data-i18n="settings.sectionSystem">System</button>
     <button type="button" data-section="passwords" data-i18n="settings.sectionPasswords">Passwortverwaltung</button>
     <button type="button" data-section="favorites" data-i18n="favorites.title">Favoriten</button>
+    <button type="button" data-section="bookmarks" data-i18n="browser.bookmarks">Lesezeichen</button>
   </nav>
   <div class="api-grip" id="settings-grip"></div>
   <div class="settings">
@@ -136,6 +137,17 @@
         <button type="button" id="favorite-add" data-i18n="favorites.add">Favorit hinzufügen</button>
         <p id="favorite-empty" data-i18n="favorites.empty"></p>
         <ul id="favorite-list"></ul>
+      </div>
+    </section>
+    <section id="settings-bookmarks" hidden>
+      <h1 data-i18n="browser.bookmarks">Lesezeichen</h1>
+      <div class="setting favorites">
+        <div class="pw-row">
+          <button type="button" id="bookmark-new" data-i18n="browser.bookmark">Lesezeichen hinzufügen</button>
+          <button type="button" id="group-new" data-i18n="browser.newGroup">Neue Gruppe …</button>
+        </div>
+        <p id="bookmark-empty" data-i18n="browser.empty"></p>
+        <ul id="bookmark-list"></ul>
       </div>
     </section>
   </div>

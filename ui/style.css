@@ -60,6 +60,10 @@ button > svg { display: block; width: 16px; height: 16px; margin: 0 auto; fill: 
 .favorites input { min-width: 0; }
 .fav-name { flex: 1; }
 .fav-path { flex: 2; }
+#bookmark-list span, #bookmark-list small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#bookmark-list small { color: var(--ink-2); }
+#bookmark-list { min-width: 0; } /* Lange Adressen werden abgeschnitten statt die Seite zu verbreitern. */
+#bookmark-list .group { margin-top: 8px; font-weight: 650; }
 .where .icon[aria-pressed=true] svg { fill: currentColor; }
 
 /* API-Test */
