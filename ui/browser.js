@@ -8,7 +8,7 @@
   const star = $('#browser-star');
   let tabs = [];          // { id, url, title, pending: noch zu öffnende Eingabe }
   let active = 0;
-  let bookmarks = [];     // { url, title }
+  let bookmarks = [];     // { url, title, group: Name oder '' }
   let nextId = 1;
   const opened = new Set(); // Tabs, die schon einen Webview haben
   let queue = Promise.resolve();
@@ -97,31 +97,104 @@
     star.disabled = !url;
     $('#browser-start').hidden = Boolean(url) || !bookmarks.length; // Liste nur im leeren Tab
   }
+  const groupNames = () => [...new Set(bookmarks.map((b) => b.group).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  // Die Liste neu zeichnen und speichern
+  function changed(list) {
+    bookmarks = list;
+    paintBookmarks(); paintStar(); persist();
+  }
+  const update = (url, patch) => changed(bookmarks.map((b) => (b.url === url ? { ...b, ...patch } : b)));
+  const regroup = (from, to) => changed(bookmarks.map((b) => (b.group === from ? { ...b, group: to } : b)));
+  // Fragt nach einem Namen; null bei Abbruch.
+  async function askName(title, input, action) {
+    const name = await ask({ title, input, selectAll: true, buttons: [{ label: tr(action), value: 'ok', kind: 'primary' }] });
+    return name == null ? null : name.trim();
+  }
+  async function renameBookmark(b) {
+    const title = await askName(tr('files.renameTitle', nameOf(b)), nameOf(b), 'files.rename');
+    if (title != null) update(b.url, { title }); // Leer heißt: wieder der Rechnername.
+  }
+  async function newGroup(b) {
+    const group = await askName(tr('browser.groupName'), '', 'files.create');
+    if (group) update(b.url, { group });
+  }
+  async function renameGroup(old) {
+    const group = await askName(tr('files.renameTitle', old), old, 'files.rename');
+    if (group) regroup(old, group); // Ein vorhandener Name führt beide Gruppen zusammen.
+  }
+  const menuAt = (e, items) => { e.preventDefault(); openMenu(e.clientX, e.clientY, items); };
+  const bookmarkMenu = (b) => [
+    { label: tr('browser.openTab'), run: () => openTab(b.url) },
+    { label: tr('browser.rename'), run: () => renameBookmark(b) },
+    '-',
+    ...groupNames().filter((g) => g !== b.group).map((group) => ({ label: tr('browser.moveTo', group), run: () => update(b.url, { group }) })),
+    { label: tr('browser.newGroup'), run: () => newGroup(b) },
+    ...(b.group ? [{ label: tr('browser.ungroup'), run: () => update(b.url, { group: '' }) }] : []),
+    '-',
+    { label: tr('browser.unbookmark'), run: () => toggleBookmark(b) },
+  ];
+  // Lesezeichen in eine Gruppe ziehen; die Drag-Ereignisse kommen aus dnd.js.
+  let dragged = null;
+  let marked = null;
+  const mark = (el) => { marked?.classList.remove('drop'); marked = el; el?.classList.add('drop'); };
+  function dropZone(el, group) {
+    el.addEventListener('dragover', (e) => {
+      if (!dragged) return;
+      e.stopPropagation(); // Über der eigenen Gruppe darf die Fläche dahinter nicht greifen.
+      if (dragged.group === group) { mark(null); return; }
+      e.preventDefault(); mark(el);
+      e.dataTransfer.dropEffect = 'move';
+    });
+    el.addEventListener('drop', (e) => {
+      if (!dragged) return;
+      e.preventDefault(); e.stopPropagation(); mark(null);
+      update(dragged.url, { group });
+      dragged = null;
+    });
+    return el;
+  }
   const bookmarkButton = (b, ...content) => h('button', {
-    type: 'button', title: b.url,
+    type: 'button', title: b.url, draggable: 'true',
+    ondragstart: (e) => {
+      dragged = b;
+      e.dataTransfer.setData('text/plain', b.url);
+      e.dataTransfer.setDragImage(h('button', {}, nameOf(b)));
+    },
     onclick: (e) => { if (e.metaKey || e.ctrlKey) openTab(b.url); else { input.value = b.url; go(b.url); } },
     onauxclick: (e) => { if (e.button === 1) openTab(b.url); },
-    oncontextmenu: (e) => {
-      e.preventDefault();
-      openMenu(e.clientX, e.clientY, [
-        { label: tr('browser.openTab'), run: () => openTab(b.url) },
-        { label: tr('browser.unbookmark'), run: () => toggleBookmark(b) },
-      ]);
-    },
+    oncontextmenu: (e) => menuAt(e, bookmarkMenu(b)),
   }, ...content);
+  function groupButton(name) {
+    const menu = (e) => menuAt(e, [
+      { label: tr('browser.rename'), run: () => renameGroup(name) },
+      { label: tr('browser.dissolveGroup'), run: () => regroup(name, '') },
+    ]);
+    return h('button', { type: 'button', class: 'group', onclick: menu, oncontextmenu: menu }, name);
+  }
   function paintBookmarks() {
+    // Zuerst die Lesezeichen ohne Gruppe, dann jede Gruppe mit ihrem Namen davor.
+    const groups = ['', ...groupNames()].map((name) => ({ name, list: bookmarks.filter((b) => b.group === name) }));
     const bar = $('#browser-bookmarks');
-    bar.replaceChildren(...bookmarks.map((b) => bookmarkButton(b, nameOf(b))));
+    const filled = groups.filter((g) => g.list.length);
+    bar.replaceChildren(...filled.map(({ name, list }) => dropZone(h('div', {},
+      name ? groupButton(name) : null,
+      list.map((b) => bookmarkButton(b, nameOf(b)))), name)));
     bar.hidden = !bookmarks.length;
-    $('#browser-start').replaceChildren(...bookmarks.map((b) => bookmarkButton(b, h('span', {}, nameOf(b)), h('small', {}, b.url))));
+    $('#browser-start').replaceChildren(...filled.map(({ name, list }) => dropZone(h('section', {},
+      name ? groupButton(name) : null,
+      h('div', { class: 'tiles' }, list.map((b) => bookmarkButton(b, h('span', {}, nameOf(b)), h('small', {}, b.url))))), name)));
   }
   function toggleBookmark({ url, title }) {
     if (!url) return;
-    bookmarks = bookmarked(url) ? bookmarks.filter((b) => b.url !== url) : [...bookmarks, { url, title }];
-    paintBookmarks(); paintStar(); persist();
+    changed(bookmarked(url) ? bookmarks.filter((b) => b.url !== url) : [...bookmarks, { url, title, group: '' }]);
   }
 
   // ---------- Bedienung ----------
+  // Auf die freie Fläche gezogen: aus der Gruppe nehmen.
+  dropZone($('#browser-bookmarks'), '');
+  dropZone($('#browser-start'), '');
+  document.addEventListener('dragover', () => mark(null));
+  document.addEventListener('dragend', () => { dragged = null; mark(null); });
   $('#browser-bar').onsubmit = (e) => {
     e.preventDefault();
     if (input.value.trim()) go(input.value);
@@ -177,7 +250,8 @@
     tabs = list.slice(0, MAX_TABS).map(page).map((x) => newTab(x.url, x.title));
     if (!tabs.length) tabs = [newTab()];
     active = Number.isInteger(stored?.active) ? Math.max(0, Math.min(stored.active, tabs.length - 1)) : 0;
-    bookmarks = (Array.isArray(stored?.bookmarks) ? stored.bookmarks : []).filter(web).map(page);
+    bookmarks = (Array.isArray(stored?.bookmarks) ? stored.bookmarks : []).filter(web)
+      .map((x) => ({ ...page(x), group: typeof x.group === 'string' ? x.group : '' }));
     input.value = tab().url;
     paintTabs(); paintBookmarks(); paintStar(); persist();
   };

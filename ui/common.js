@@ -82,7 +82,7 @@ function toast(text) {
 }
 
 // Zeigt einen Dialog; liefert den Wert des gewählten Knopfs oder null bei Abbruch.
-function ask({ title, body = [], buttons, input }) {
+function ask({ title, body = [], buttons, input, selectAll }) {
   const d = $('#dialog');
   return new Promise((resolve) => {
     let result = null;
@@ -98,7 +98,7 @@ function ask({ title, body = [], buttons, input }) {
     d.replaceChildren(form);
     d.onclose = () => resolve(result);
     d.showModal();
-    if (field) { field.focus(); const dot = input.lastIndexOf('.'); field.setSelectionRange(0, dot > 0 ? dot : input.length); }
+    if (field) { field.focus(); const dot = input.lastIndexOf('.'); field.setSelectionRange(0, dot > 0 && !selectAll ? dot : input.length); }
     else { const b = $('.buttons', d).lastElementChild; b.focus(); }
   });
 }
