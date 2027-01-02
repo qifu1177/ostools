@@ -62,8 +62,9 @@ button > svg { display: block; width: 16px; height: 16px; margin: 0 auto; fill: 
 .fav-path { flex: 2; }
 #bookmark-list span, #bookmark-list small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #bookmark-list small { color: var(--ink-2); }
-#bookmark-list { min-width: 0; } /* Lange Adressen werden abgeschnitten statt die Seite zu verbreitern. */
+#bookmark-list, #bookmark-list ul { min-width: 0; } /* Lange Adressen werden abgeschnitten statt die Seite zu verbreitern. */
 #bookmark-list .group { margin-top: 8px; font-weight: 650; }
+#bookmark-list [draggable] { cursor: grab; -webkit-user-select: none; user-select: none; }
 .where .icon[aria-pressed=true] svg { fill: currentColor; }
 
 /* API-Test */
@@ -119,11 +120,11 @@ button > svg { display: block; width: 16px; height: 16px; margin: 0 auto; fill: 
 .browser-bar .icon[aria-pressed=true] svg { fill: currentColor; }
 .bookmarks { flex: none; display: flex; gap: 2px; padding: 3px 8px; overflow: auto hidden; background: var(--shallow); border-bottom: 1px solid var(--coast); }
 .bookmarks button { flex: none; max-width: 180px; height: 24px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; border-color: transparent; background: none; }
-.bookmarks > div { flex: none; display: flex; gap: 2px; }
-.bookmarks button.group { margin-left: 8px; font-weight: 650; color: var(--ink-2); }
-:is(.bookmarks, .start).drop, :is(.bookmarks, .start) .drop { box-shadow: inset 0 0 0 2px var(--mark); }
+.bookmarks button[aria-expanded=true] { background: var(--select); }
+:is(.bookmarks, .start).drop, :is(.bookmarks, .start, #bookmark-list) .drop { box-shadow: inset 0 0 0 2px var(--mark); }
 .start { max-width: 900px; margin: 0 auto; padding: 0 18px 18px; }
 .start section { margin-bottom: 16px; }
+#browser-host > .empty[hidden] + .start { padding-top: 14px; }
 .start .group { margin-bottom: 6px; padding: 0 4px; border-color: transparent; background: none; font-weight: 650; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
 .tiles button { height: auto; min-width: 0; padding: 10px 12px; text-align: left; }

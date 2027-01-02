@@ -10,6 +10,7 @@
   let active = 0;
   let bookmarks = [];     // { url, title, group: Name oder '' }
   let groups = [];        // Gruppennamen, sortiert; auch leere bleiben erhalten
+  let shownGroup = null;  // Gruppe, deren Liste gerade statt der Seite zu sehen ist; '' = ohne Gruppe
   let nextId = 1;
   const opened = new Set(); // Tabs, die schon einen Webview haben
   let queue = Promise.resolve();
@@ -21,7 +22,7 @@
   const failed = (e) => { showError(tr('nav.browser'), e); }; // Nicht darauf warten, sonst stünde die Warteschlange.
 
   // Der Webview liegt über allem; Dialoge und Menüs wären sonst verdeckt.
-  const covered = () => currentView !== 'browser' || $('#dialog').open || !$('#menu').hidden;
+  const covered = () => currentView !== 'browser' || $('#dialog').open || !$('#menu').hidden || shownGroup !== null;
   function area() {
     const r = host.getBoundingClientRect();
     const toastBox = $('#toast');
@@ -59,12 +60,13 @@
   }
   // Nach jedem Wechsel des aktiven Tabs
   function activated() {
+    showGroup(null);
     input.value = tab().url;
     paintTabs(); paintStar(); persist(); sync();
     if (!tab().url && currentView === 'browser') input.focus(); else input.blur();
   }
   function select(i) {
-    if (i === active) return;
+    if (i === active) { showGroup(null); return; }
     active = i; activated();
   }
   function openTab(url = '') {
@@ -85,7 +87,7 @@
   function go(address) {
     tab().pending = address;
     input.blur();
-    sync();
+    showGroup(null); // Zeigt die Seite wieder und lädt die Adresse.
   }
 
   // ---------- Lesezeichen ----------
@@ -96,20 +98,22 @@
     setIcon(star, 'star', on ? 'browser.unbookmark' : 'browser.bookmark');
     star.setAttribute('aria-pressed', String(on));
     star.disabled = !url;
-    $('#browser-start').hidden = Boolean(url) || !(bookmarks.length || groups.length); // Liste nur im leeren Tab
+    // Liste im leeren Tab oder für die gewählte Gruppe
+    $('#browser-start').hidden = shownGroup === null && (Boolean(url) || !(bookmarks.length || groups.length));
+    $('#browser-host > .empty').hidden = shownGroup !== null;
   }
   const groupNames = (list, names) => [...new Set([...names, ...list.map((b) => b.group)].filter(Boolean))].sort((a, b) => a.localeCompare(b));
   // Die Liste neu zeichnen und speichern
   function changed(list, names = groups) {
     bookmarks = list;
     groups = groupNames(list, names);
-    paintBookmarks(); paintStar(); persist();
+    paintBookmarks(); paintStar(); persist(); sync();
   }
   const update = (url, patch) => changed(bookmarks.map((b) => (b.url === url ? { ...b, ...patch } : b)));
-  const regroup = (from, to) => changed(
-    bookmarks.map((b) => (b.group === from ? { ...b, group: to } : b)),
-    [...groups.filter((g) => g !== from), to],
-  );
+  function regroup(from, to) {
+    if (shownGroup === from) shownGroup = to; // Die offene Liste wandert mit.
+    changed(bookmarks.map((b) => (b.group === from ? { ...b, group: to } : b)), [...groups.filter((g) => g !== from), to]);
+  }
   // Fragt nach einem Namen; null bei Abbruch.
   async function askName(title, input, action) {
     const name = await ask({ title, input, selectAll: true, buttons: [{ label: tr(action), value: 'ok', kind: 'primary' }] });
@@ -158,23 +162,28 @@
     });
     return el;
   }
-  const bookmarkButton = (b, ...content) => h('button', {
-    type: 'button', title: b.url, draggable: 'true',
+  const dragSource = (b) => ({
+    draggable: 'true',
     ondragstart: (e) => {
       dragged = b;
       e.dataTransfer.setData('text/plain', b.url);
       e.dataTransfer.setDragImage(h('button', {}, nameOf(b)));
     },
+  });
+  const bookmarkButton = (b, ...content) => h('button', {
+    type: 'button', title: b.url, ...dragSource(b),
     onclick: (e) => { if (e.metaKey || e.ctrlKey) openTab(b.url); else { input.value = b.url; go(b.url); } },
     onauxclick: (e) => { if (e.button === 1) openTab(b.url); },
     oncontextmenu: (e) => menuAt(e, bookmarkMenu(b)),
   }, ...content);
-  function groupButton(name) {
-    const menu = (e) => menuAt(e, [
-      { label: tr('browser.rename'), run: () => renameGroup(name) },
-      { label: tr('browser.dissolveGroup'), run: () => regroup(name, '') },
-    ]);
-    return h('button', { type: 'button', class: 'group', onclick: menu, oncontextmenu: menu }, name);
+  const groupMenu = (name) => (e) => menuAt(e, [
+    { label: tr('browser.rename'), run: () => renameGroup(name) },
+    { label: tr('browser.dissolveGroup'), run: () => regroup(name, '') },
+  ]);
+  const groupButton = (name) => h('button', { type: 'button', class: 'group', onclick: groupMenu(name), oncontextmenu: groupMenu(name) }, name);
+  function showGroup(name) {
+    shownGroup = name;
+    paintBookmarks(); paintStar(); sync();
   }
   // Zuerst die Lesezeichen ohne Gruppe, dann jede Gruppe.
   const sections = () => ['', ...groups]
@@ -183,13 +192,20 @@
   function paintBookmarks() {
     const bar = $('#browser-bookmarks');
     const shown = sections();
-    bar.replaceChildren(...shown.map(({ name, list }) => dropZone(h('div', {},
-      name ? groupButton(name) : null,
-      list.map((b) => bookmarkButton(b, nameOf(b)))), name)));
+    if (!shown.some((s) => s.name === shownGroup)) shownGroup = null; // Die Gruppe gibt es nicht mehr.
+    // In der Leiste stehen nur die Gruppen, die Lesezeichen erst in deren Liste.
+    bar.replaceChildren(...shown.map(({ name }) => dropZone(h('button', {
+      type: 'button', 'aria-expanded': String(name === shownGroup),
+      onclick: () => showGroup(name === shownGroup ? null : name),
+      oncontextmenu: name ? groupMenu(name) : null,
+    }, name || tr('browser.noGroup')), name)));
     bar.hidden = !shown.length;
-    $('#browser-start').replaceChildren(...shown.map(({ name, list }) => dropZone(h('section', {},
+    const listed = shownGroup === null ? shown : shown.filter((s) => s.name === shownGroup);
+    $('#browser-start').replaceChildren(...listed.map(({ name, list }) => dropZone(h('section', {},
       name ? groupButton(name) : null,
-      h('div', { class: 'tiles' }, list.map((b) => bookmarkButton(b, h('span', {}, nameOf(b)), h('small', {}, b.url))))), name)));
+      list.length
+        ? h('div', { class: 'tiles' }, list.map((b) => bookmarkButton(b, h('span', {}, nameOf(b)), h('small', {}, b.url))))
+        : h('p', {}, tr('browser.empty'))), name)));
     paintManager();
   }
   function toggleBookmark({ url, title }) {
@@ -252,17 +268,21 @@
     if (choice === 'all') changed(bookmarks.filter((b) => b.group !== name), groups.filter((g) => g !== name));
   }
   function paintManager() {
-    const row = (b) => h('li', {},
+    const row = (b) => h('li', dragSource(b),
       h('span', { class: 'fav-name', title: nameOf(b) }, nameOf(b)),
       h('small', { class: 'fav-path', title: b.url }, b.url),
       iconBtn('rename', 'browser.editBookmark', () => editBookmark(b)),
       iconBtn('trash', 'browser.unbookmark', () => toggleBookmark(b)));
     const head = (name) => h('li', { class: 'group' },
-      h('span', { class: 'fav-name' }, name),
-      iconBtn('rename', 'browser.renameGroup', () => renameGroup(name)),
-      iconBtn('trash', 'browser.deleteGroup', () => deleteGroup(name)));
-    const shown = sections();
-    $('#bookmark-list').replaceChildren(...shown.flatMap(({ name, list }) => [...(name ? [head(name)] : []), ...list.map(row)]));
+      h('span', { class: 'fav-name' }, name || tr('browser.noGroup')),
+      name ? [
+        iconBtn('rename', 'browser.renameGroup', () => renameGroup(name)),
+        iconBtn('trash', 'browser.deleteGroup', () => deleteGroup(name)),
+      ] : null);
+    // Mit Gruppen gibt es immer auch „Ohne Gruppe“, als Ziel zum Herausziehen.
+    const shown = groups.length ? ['', ...groups].map((name) => ({ name, list: bookmarks.filter((b) => b.group === name) })) : sections();
+    $('#bookmark-list').replaceChildren(...shown.map(({ name, list }) => dropZone(
+      h('li', {}, h('ul', {}, groups.length ? head(name) : null, list.map(row))), name)));
     $('#bookmark-empty').hidden = shown.length > 0;
   }
 
@@ -280,13 +300,14 @@
   };
   input.onfocus = () => input.select();
   $$('#browser-bar button[data-step]').forEach((b) => {
-    b.onclick = () => api.browser.step(tab().id, b.dataset.step).catch(failed);
+    b.onclick = () => { showGroup(null); api.browser.step(tab().id, b.dataset.step).catch(failed); };
   });
   star.onclick = () => toggleBookmark(tab());
   $('#browser-add').onclick = () => openTab();
   // Nur solange die App den Tastaturfokus hat, nicht die Seite im Webview.
   document.addEventListener('keydown', (e) => {
     if (currentView !== 'browser' || $('#dialog').open) return;
+    if (e.key === 'Escape' && shownGroup !== null) showGroup(null);
     const mod = api.platform === 'darwin' ? e.metaKey : e.ctrlKey;
     const key = e.key.toLowerCase();
     if (mod && key === 't') { e.preventDefault(); openTab(); }
